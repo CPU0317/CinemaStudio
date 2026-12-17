@@ -1,5 +1,6 @@
 """Summarize a local ComfyUI history export without exposing prompts or paths."""
 import argparse
+import http.client
 import json
 from statistics import median
 from pathlib import Path
@@ -107,10 +108,42 @@ def video_report(data):
     return dict(groups=rows, excluded=excluded)
 
 
-if __name__ == "__main__":
+MAX_HISTORY_BYTES = 8 * 1024 * 1024
+
+
+def local_history():
+    """Read only the local ComfyUI history, without proxy or redirect support."""
+    conn = http.client.HTTPConnection("127.0.0.1", 8188, timeout=5)
+    try:
+        conn.request("GET", "/history?max_items=100")
+        with conn.getresponse() as response:
+            if response.status != 200:
+                raise ValueError("Unexpected status")
+            body = response.read(MAX_HISTORY_BYTES + 1)
+            if len(body) > MAX_HISTORY_BYTES:
+                raise ValueError("History too large")
+            if response.length:
+                raise ValueError("Incomplete history")
+            return json.loads(body.decode("utf-8-sig"))
+    finally:
+        conn.close()
+
+
+def main(argv=None):
     parser = argparse.ArgumentParser()
-    parser.add_argument("file", type=Path)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("file", type=Path, nargs="?")
+    source.add_argument("--local", action="store_true", help="Read local ComfyUI on port 8188")
     parser.add_argument("--videos", action="store_true", help="Group supported video runs only")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     analyze = video_report if args.videos else summarize
-    print(json.dumps(analyze(json.loads(args.file.read_text(encoding="utf-8-sig")))))
+    try:
+        data = local_history() if args.local else json.loads(args.file.read_text(encoding="utf-8-sig"))
+        report = analyze(data)
+    except (OSError, http.client.HTTPException, ValueError, RecursionError):
+        parser.exit(1, "이력을 읽을 수 없습니다. 파일 또는 로컬 ComfyUI 연결과 응답 형식을 확인하세요.\n")
+    print(json.dumps(report))
+
+
+if __name__ == "__main__":
+    main()
