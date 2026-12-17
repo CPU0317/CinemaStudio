@@ -30,3 +30,51 @@ class History(unittest.TestCase):
         self.assertEqual(result["reasons"],dict(cached=1, failed=1, incomplete=1, invalid=1))
         self.assertEqual(result["skipped"],4)
         self.assertEqual(result["total_seconds"],1)
+
+
+def video(end=3000, model="private/path/model", width=1280, length=121):
+    item = job(end)
+    graph = {
+        "1": {"class_type":"UNETLoader", "inputs":{"unet_name":model}},
+        "2": {"class_type":"EmptyLTXVLatentVideo",
+              "inputs":{"width":width, "height":704, "length":length}},
+        "3": {"class_type":"KSampler",
+              "inputs":{"model":["1",0],"latent_image":["2",0],"text":"hidden prompt"}},
+        "4": {"class_type":"SaveVideo","inputs":{"video":["3",0]}},
+        "5": {"class_type":"SaveImage","inputs":{}},
+        "6": {"class_type":"UNETLoader","inputs":{"unet_name":"unrelated"}}
+    }
+    return dict(item, prompt=[0,"id",graph], outputs={"4":{}})
+
+
+class VideoReport(unittest.TestCase):
+    def report(self, *items):
+        from history import video_report
+        return video_report(dict(enumerate(items)))
+
+    def test_groups_and_privacy(self):
+        result = self.report(video(), video(5000), video(model="other"),
+                             video(width=960), video(length=81))
+        self.assertEqual(len(result["groups"]), 4)
+        row = result["groups"][0]
+        self.assertEqual((row["count"],row["median_seconds"]), (2,3))
+        self.assertNotIn("private", str(result))
+        self.assertNotIn("hidden prompt", str(result))
+        self.assertEqual(result["groups"][1]["model"], "M2")
+
+    def test_mixed(self):
+        image = video()
+        image["outputs"] = {"5":{}}
+        failed = video()
+        failed["status"]["status_str"] = "error"
+        cached = video()
+        cached["status"]["messages"].append(["execution_cached",{"nodes":["3"]}])
+        result = self.report(video(), image, job(3000), failed, cached, video(width=False))
+        self.assertEqual(result["excluded"], dict(image=1,unknown=2,failed=1,
+                                                 cached=1,incomplete=0,invalid=0))
+        self.assertEqual(result["groups"][0]["count"], 1)
+
+    def test_ambiguous_graph(self):
+        item = video()
+        item["prompt"][2]["3"]["inputs"].update(loop=["3",0], second=["6",0])
+        self.assertEqual(self.report(item)["excluded"]["unknown"], 1)
