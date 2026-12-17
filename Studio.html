@@ -2,6 +2,9 @@
 <title>Cinema Studio · 제작 시간표</title>
 <style>
 *{box-sizing:border-box}body{background:#0c1017;color:#f4f5f9;font:16px/1.65 "Malgun Gothic",sans-serif;margin:0 auto;padding:28px 5%;max-width:1140px}header,section{display:flex;justify-content:space-between;align-items:center;gap:14px}header{font:700 13px monospace;letter-spacing:2px;color:#f6c380;border-bottom:1px solid #333c47;padding:12px 0 24px}h1{font-size:clamp(27px,4vw,42px);margin:32px 0 0}h2{font-size:19px;margin:0 0 14px}p,small,label,td{color:#b9c3d4}p{margin:6px 0 22px}article{border:1px solid #313947;background:#141b25;border-radius:16px;padding:23px;min-width:0}main{display:grid;grid-template-columns:1fr 1.15fr;gap:16px;margin:16px 0}label{display:block;font-size:14px}input,button{width:100%;background:#0c1119;border:1px solid #3c4758;color:white;font:inherit;border-radius:8px;padding:9px;margin:5px 0 12px}button{cursor:pointer;width:auto;color:#13202c;font-weight:bold;background:#fac786;padding:9px 15px}input:focus{outline:2px solid #f6c380}.grid{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}strong{font-size:36px;color:#ffce91}#meter{height:10px;border-radius:12px;background:#303948;overflow:hidden;margin:15px 0}#bar{background:#64d5bb;height:100%}table{width:100%;text-align:right;border-collapse:collapse;font-size:14px}td,th{padding:8px 2px;border-bottom:1px solid #323c49}td:first-child,th:first-child{text-align:left}#state{color:#64d5bb}#basis{font-size:14px;color:#d3ddeb;margin:4px 0 0;overflow-wrap:anywhere}#msg{flex:1 1 12em;min-width:0;font-size:14px;overflow-wrap:anywhere}tr.now td{color:#ffce91;font-weight:bold}input[readonly]{opacity:.55}#pc{white-space:pre-line;overflow-wrap:anywhere;font-size:14px;color:#d3ddeb}footer{font-size:13px;color:#9baac0;margin:20px 0} @media(max-width:740px){main{grid-template-columns:1fr}article{padding:17px}header{font-size:11px}section{flex-wrap:wrap}}
+#summaryView{margin-top:16px;overflow-wrap:anywhere}
+#summaryText{white-space:pre-line;max-height:20rem;overflow:auto;line-height:2}
+#summaryFile{max-width:100%}
 </style>
 <header><span>◈　CINEMA STUDIO</span><span>LOCAL　/　0.1</span></header>
 <h1>한 주에 한 편, 가능할까?</h1>
@@ -21,6 +24,14 @@
 <article><h2>04　실제 작업 기록</h2><p>같은 길이와 설정으로 만든 한 묶음의 결과를 입력하세요. 실패와 재시도 시간도 포함합니다. 채택한 컷 길이는 위의 한 컷 길이를 따릅니다. 적용하면 재시도가 이미 포함되므로 시도 횟수는 1로 고정되고, 이후 컷 길이를 바꾸면 실측 평균은 해제됩니다.</p>
 <div class="grid"><label>전체 생성 시간 (분)<input type="number" id="elapsed" min=".01" step="any"></label><label>채택한 컷 수<input type="number" id="kept" min="1" step="1"></label></div>
 <section><button id="use">실측 평균 적용</button><span id="msg" role="status"></span><button id="save">계산 결과 저장</button></section></article>
+<article id="summaryView">
+<h2>05　ComfyUI 영상 이력</h2>
+<p>프로그램 폴더의 Windows 명령 프롬프트에서 아래 명령을 실행한 뒤 요약 파일을 선택하세요.</p>
+<code>python history.py --local --videos &gt; history-summary.json</code>
+<label>영상 요약 파일 (JSON, 최대 1 MiB · 5,000개 그룹)<input id="summaryFile" type="file" accept=".json"></label>
+<small>모델 번호는 파일 안에서만 유효합니다. 성공 시간 중앙값에는 실패와 캐시가 빠지므로 위 계산기의 실측 평균에 자동 적용하지 않습니다.</small>
+<p id="summaryText" role="status"></p>
+</article>
 <footer>오프라인 계산기 · 입력값은 새로고침 시 초기화됩니다. 각본, 음성, 검수, 편집과 최종 출력 시간은 별도입니다.</footer>
 <script>
 const $=k=>document.getElementById(k),data='PC_DATA_HERE';
@@ -56,4 +67,33 @@ const prev=basis==='measured'?measured.prev:{secs:$('secs').value,tries:$('tries
 measured={elapsed:e,kept,clip:c,prev};basis='measured';$('secs').value=Math.ceil(v);$('tries').value=1;$('tries').readOnly=true;
 $('msg').textContent='재시도가 포함된 컷당 '+Math.ceil(v)+'초 적용 · 시도 횟수 1 고정';calc()};
 $('save').onclick=()=>{if(!report)return;const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+report],{type:'text/plain;charset=utf-8'}));a.download='Studio-estimate.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+function formatSummary({groups,excluded}){
+ const labels={failed:'실패',cached:'캐시',incomplete:'미완료',invalid:'형식 오류',image:'이미지',unknown:'미분류'};
+ const positive=v=>Number.isSafeInteger(v)&&v>0;
+ if(!Array.isArray(groups)||groups.length>5000)throw Error();
+ const counts=Object.entries(labels).map(([key,label])=>{
+  const n=excluded[key];
+  if(!Number.isSafeInteger(n)||n<0)throw Error();
+  return label+' '+n+'건';
+ });
+ const rows=groups.map(({model,width,height,frames,count,median_seconds:secs})=>{
+  if(typeof model!=='string'||!/^M[1-9][0-9]*$/.test(model)||
+     ![width,height,frames,count].every(positive)||!Number.isFinite(secs)||secs<0.001)throw Error();
+  return model+' · '+width+'×'+height+' · '+frames+'프레임 · 성공 '+count+'건 · 중앙값 '+Number(secs.toFixed(4))+'초';
+ });
+ return ['전체 제외 내역　'+counts.join(' · '),...(rows.length?rows:['집계 가능한 영상이 없습니다.'])].join('\n');
+}
+let selection=0;
+$('summaryFile').onchange=async function(){
+ const current=++selection,file=this.files[0],view=$('summaryText');
+ view.textContent='';
+ if(!file)return;
+ if(file.size>1024*1024){view.textContent='1 MiB 이하 요약 파일을 선택하세요.';return}
+ try{
+  const raw=await file.text();
+  if(current===selection)view.textContent=formatSummary(JSON.parse(raw));
+ }catch{
+  if(current===selection)view.textContent='영상 요약 파일을 읽지 못했습니다. --videos 출력과 그룹 수를 확인하세요.';
+ }
+};
 </script></html>

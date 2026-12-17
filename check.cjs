@@ -40,4 +40,33 @@ set('clip',5);els.elapsed.value='30';els.kept.value='3';els.use.onclick();set('s
 set('clip',4);assert.equal(els.secs.value,'100');assert.equal(els.msg.textContent,'')
 // 입력 오류 중에는 저장하지 않는다
 set('clip','');const before=saved.length;els.save.onclick();assert.equal(saved.length,before)
-console.log('PASS')
+
+async function checkSummary(){
+ const input=els.summaryFile,view=els.summaryText
+ const row={model:'M1',width:832,height:480,frames:81,count:2,median_seconds:2.5435}
+ const excluded={failed:2,cached:1,invalid:0,unknown:1,image:3,incomplete:0}
+ const loadFile=(text,size=100)=>{input.files=[{size,text}];return input.onchange()}
+ const show=obj=>loadFile(async()=>JSON.stringify(obj))
+ set('clip',5);els.use.onclick()
+ const estimate=()=>[els.total.textContent,els.basis.textContent,els.secs.value,els.tries.value]
+ const initial=estimate()
+ await show({groups:[row],excluded})
+ for(const part of ['실패 2건','캐시 1건','M1 · 832×480','81프레임','중앙값 2.5435초'])assert(view.textContent.includes(part))
+ await show({groups:[],excluded})
+ assert(view.textContent.includes('없습니다'))
+ for(const obj of [{},{groups:[row],excluded:{...excluded,cached:-1}},
+    ...[{model:'<private>'},{count:0},{height:1.2},{median_seconds:null}].map(change=>({groups:[{...row,...change}],excluded}))]){
+  await show(obj);assert(view.textContent.includes('--videos'));assert(!view.textContent.includes('private'))
+ }
+ await loadFile(async()=>'{')
+ assert(view.textContent.includes('--videos'))
+ await loadFile(async()=>'',1048577)
+ assert(view.textContent.includes('1 MiB'))
+ let finish
+ const first=loadFile(()=>new Promise(resolve=>{finish=resolve}))
+ await show({groups:[row],excluded})
+ finish('bad');await first
+ assert(view.textContent.includes('832×480'))
+ assert.deepEqual(estimate(),initial)
+}
+checkSummary().then(()=>console.log('PASS')).catch(err=>{console.error(err);process.exitCode=1})
