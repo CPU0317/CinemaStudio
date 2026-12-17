@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+MyStudio.html
+.env*
+*.safetensors
+*.mp4
+*.wav
+*.gguf
+*.ckpt
+*.zip
+history*.json
+output/
+models/
+.venv/
