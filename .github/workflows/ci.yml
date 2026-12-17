@@ -1,0 +1,20 @@
+name: Cinema Studio checks
+on:
+  pull_request:
+    branches: [develop]
+  push:
+    branches: [develop]
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check calculator
+        run: node check.cjs
+      - name: Check history parsing
+        run: python3 -m unittest discover -s tests -v
