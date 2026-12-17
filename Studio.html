@@ -1,7 +1,7 @@
 <!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Cinema Studio · 제작 시간표</title>
 <style>
-*{box-sizing:border-box}body{background:#0c1017;color:#f4f5f9;font:16px/1.65 "Malgun Gothic",sans-serif;margin:0 auto;padding:28px 5%;max-width:1140px}header,section{display:flex;justify-content:space-between;align-items:center;gap:14px}header{font:700 13px monospace;letter-spacing:2px;color:#f6c380;border-bottom:1px solid #333c47;padding:12px 0 24px}h1{font-size:clamp(27px,4vw,42px);margin:32px 0 0}h2{font-size:19px;margin:0 0 14px}p,small,label,td{color:#b9c3d4}p{margin:6px 0 22px}article{border:1px solid #313947;background:#141b25;border-radius:16px;padding:23px;min-width:0}main{display:grid;grid-template-columns:1fr 1.15fr;gap:16px;margin:16px 0}label{display:block;font-size:14px}input,button{width:100%;background:#0c1119;border:1px solid #3c4758;color:white;font:inherit;border-radius:8px;padding:9px;margin:5px 0 12px}button{cursor:pointer;width:auto;color:#13202c;font-weight:bold;background:#fac786;padding:9px 15px}input:focus{outline:2px solid #f6c380}.grid{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}strong{font-size:36px;color:#ffce91}#meter{height:10px;border-radius:12px;background:#303948;overflow:hidden;margin:15px 0}#bar{background:#64d5bb;height:100%}table{width:100%;text-align:right;border-collapse:collapse;font-size:14px}td,th{padding:8px 2px;border-bottom:1px solid #323c49}td:first-child,th:first-child{text-align:left}#state{color:#64d5bb}#pc{white-space:pre-line;overflow-wrap:anywhere;font-size:14px;color:#d3ddeb}footer{font-size:13px;color:#9baac0;margin:20px 0} @media(max-width:740px){main{grid-template-columns:1fr}article{padding:17px}header{font-size:11px}section{flex-wrap:wrap}}
+*{box-sizing:border-box}body{background:#0c1017;color:#f4f5f9;font:16px/1.65 "Malgun Gothic",sans-serif;margin:0 auto;padding:28px 5%;max-width:1140px}header,section{display:flex;justify-content:space-between;align-items:center;gap:14px}header{font:700 13px monospace;letter-spacing:2px;color:#f6c380;border-bottom:1px solid #333c47;padding:12px 0 24px}h1{font-size:clamp(27px,4vw,42px);margin:32px 0 0}h2{font-size:19px;margin:0 0 14px}p,small,label,td{color:#b9c3d4}p{margin:6px 0 22px}article{border:1px solid #313947;background:#141b25;border-radius:16px;padding:23px;min-width:0}main{display:grid;grid-template-columns:1fr 1.15fr;gap:16px;margin:16px 0}label{display:block;font-size:14px}input,button{width:100%;background:#0c1119;border:1px solid #3c4758;color:white;font:inherit;border-radius:8px;padding:9px;margin:5px 0 12px}button{cursor:pointer;width:auto;color:#13202c;font-weight:bold;background:#fac786;padding:9px 15px}input:focus{outline:2px solid #f6c380}.grid{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}strong{font-size:36px;color:#ffce91}#meter{height:10px;border-radius:12px;background:#303948;overflow:hidden;margin:15px 0}#bar{background:#64d5bb;height:100%}table{width:100%;text-align:right;border-collapse:collapse;font-size:14px}td,th{padding:8px 2px;border-bottom:1px solid #323c49}td:first-child,th:first-child{text-align:left}#state{color:#64d5bb}#basis{font-size:14px;color:#d3ddeb;margin:4px 0 0;overflow-wrap:anywhere}#msg{flex:1 1 12em;min-width:0;font-size:14px;overflow-wrap:anywhere}tr.now td{color:#ffce91;font-weight:bold}input[readonly]{opacity:.55}#pc{white-space:pre-line;overflow-wrap:anywhere;font-size:14px;color:#d3ddeb}footer{font-size:13px;color:#9baac0;margin:20px 0} @media(max-width:740px){main{grid-template-columns:1fr}article{padding:17px}header{font-size:11px}section{flex-wrap:wrap}}
 </style>
 <header><span>◈　CINEMA STUDIO</span><span>LOCAL　/　0.1</span></header>
 <h1>한 주에 한 편, 가능할까?</h1>
@@ -16,28 +16,44 @@
 <label>주간 PC 가동 (시간)<input id="hours" type="number" min="1" max="168" step="any" value="58"></label>
 <label>여유 시간 비율 (%)<input id="reserve" type="number" min="0" max="95" value="20"></label>
 </div><small>기본값은 1280×704 외부 사례와 계획용 가정입니다. 실측 후 바꿔 주세요.</small></article>
-<article aria-live="polite"><h2>03　주간 생성 시간</h2><div id="state"></div><div id="result"><strong id="total"></strong> <span id="cap"></span><div id="meter"><div id="bar"></div></div><p id="detail"></p>
+<article aria-live="polite"><h2>03　주간 생성 시간</h2><div id="state"></div><div id="result"><strong id="total"></strong> <span id="cap"></span><div id="basis"></div><div id="meter"><div id="bar"></div></div><p id="detail"></p>
 <table><thead><tr><th>분량</th><th>필요한 컷</th><th>생성 시간</th><th>여유</th></tr></thead><tbody id="rows"></tbody></table></div></article></main>
-<article><h2>04　실제 작업 기록</h2><p>같은 길이와 설정으로 만든 한 묶음의 결과를 입력하세요. 실패와 재시도 시간도 포함합니다. 채택한 컷 길이는 위의 한 컷 길이를 따릅니다.</p>
-<div class="grid"><label>전체 생성 시간 (분)<input type="number" id="elapsed" min=".01" step="any"></label><label>채택한 컷 수<input type="number" id="kept" min="1"></label></div>
+<article><h2>04　실제 작업 기록</h2><p>같은 길이와 설정으로 만든 한 묶음의 결과를 입력하세요. 실패와 재시도 시간도 포함합니다. 채택한 컷 길이는 위의 한 컷 길이를 따릅니다. 적용하면 재시도가 이미 포함되므로 시도 횟수는 1로 고정되고, 이후 컷 길이를 바꾸면 실측 평균은 해제됩니다.</p>
+<div class="grid"><label>전체 생성 시간 (분)<input type="number" id="elapsed" min=".01" step="any"></label><label>채택한 컷 수<input type="number" id="kept" min="1" step="1"></label></div>
 <section><button id="use">실측 평균 적용</button><span id="msg" role="status"></span><button id="save">계산 결과 저장</button></section></article>
 <footer>오프라인 계산기 · 입력값은 새로고침 시 초기화됩니다. 각본, 음성, 검수, 편집과 최종 출력 시간은 별도입니다.</footer>
 <script>
 const $=k=>document.getElementById(k),data='PC_DATA_HERE';
 if(!data.includes('_')){try{const d=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(data),c=>c.charCodeAt(0))));
 $('pc').textContent=[d.cpu||'CPU 미확인','메모리 '+(d.ram??'?')+' GB　·　C 드라이브 여유 '+(d.disk??'?')+' GB',...(d.gpu?.length?d.gpu.map(row=>{const [g,t,f,v]=row.split(', ');return g+'　·　VRAM '+f+' / '+t+' MiB 사용 가능　·　드라이버 '+v}):['GPU 미확인 · nvidia-smi 조회 불가'])].join('\n')}catch{$('pc').textContent='진단 정보를 읽지 못했습니다.'}}
-const ids=['mins','clip','secs','tries','hours','reserve'];let report='';
+const ids=['mins','clip','secs','tries','hours','reserve'],names=['완성 분량','한 컷 길이','한 번 생성','평균 시도 횟수','주간 PC 가동','여유 시간 비율'],units=['분','초','초','회','시간','%'];
+// 생성 속도 기준: example(외부 예시) · manual(직접 입력) · measured(재시도 포함 실측 평균)
+let basis='example',measured=null,report='';
+function basisText(){
+if(basis==='measured')return '생성 속도 기준: 실측 평균 · '+measured.elapsed+'분 동안 '+measured.kept+'컷 채택 · 컷 '+measured.clip+'초 · 재시도 포함이므로 시도 횟수 1 고정';
+return basis==='manual'?'생성 속도 기준: 직접 입력 · 실측 전 가정':'생성 속도 기준: 외부 예시(1280×704) · 실측 전 가정'}
 function calc(){
-const valid=ids.every(k=>$(k).value!==''&&$(k).validity.valid);$('result').hidden=!valid;$('save').disabled=!valid;
-if(!valid){$('state').textContent='제작 조건의 입력 범위를 확인해 주세요.';return}
-const [m,c,s,t,h,r]=ids.map(k=>+$(k).value),cap=h*(1-r/100),n=x=>Math.ceil(x*60/c),time=x=>Math.ceil(n(x)*t)*s/3600,tot=time(m),ok=tot<=cap;
+const valid=ids.every(k=>$(k).value!==''&&$(k).validity.valid&&isFinite(+$(k).value));$('result').hidden=!valid;$('save').disabled=!valid;
+if(!valid){$('state').textContent='제작 조건의 입력 범위를 확인해 주세요.';report='';return}
+const [m,c,s,t,h,r]=ids.map(k=>+$(k).value),cap=h*(1-r/100),n=x=>Math.ceil(x*60/c),runs=x=>Math.ceil(n(x)*t),time=x=>runs(x)*s/3600,tot=time(m),ok=tot<=cap,left=x=>cap-time(x);
 $('state').textContent=ok?'가동 시간 내 생성 가능':'가동 시간 초과';$('state').style.color=$('bar').style.backgroundColor=ok?'#64d5bb':'#ff9489';
-$('total').textContent=tot.toFixed(1)+'시간';$('cap').textContent='/ 가용 '+cap.toFixed(1)+'시간';$('bar').style.width=Math.min(100,tot/cap*100)+'%';
-$('detail').textContent=n(m)+'컷 · 총 '+Math.ceil(n(m)*t)+'회 생성 · '+Math.abs(cap-tot).toFixed(1)+'시간 '+(ok?'남음':'부족');
-$('rows').innerHTML=[10,15,20,30].map(x=>'<tr><td>'+x+'분</td><td>'+n(x)+'</td><td>'+time(x).toFixed(1)+' h</td><td>'+(cap-time(x)).toFixed(1)+' h</td></tr>').join('');
-report=ids.map(k=>$(k).parentNode.textContent+' '+$(k).value).join('\n')+'\n'+$('result').innerText}
-ids.forEach(k=>$(k).oninput=()=>{$('msg').textContent='';calc()});calc();
-$('use').onclick=()=>{const v=+ $('elapsed').value*60/ +$('kept').value;if(!['elapsed','kept'].every(k=>$(k).value&&$(k).validity.valid)||!(v>=1&&v<=86400)){$('msg').textContent='생성 시간과 채택 수를 확인하세요.';return}
-$('secs').value=Math.ceil(v);$('tries').value=1;$('msg').textContent='재시도가 포함된 컷당 '+Math.ceil(v)+'초 적용';calc()};
-$('save').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+report],{type:'text/plain;charset=utf-8'}));a.download='Studio-estimate.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+$('total').textContent=tot.toFixed(1)+'시간';$('cap').textContent='/ 가용 '+cap.toFixed(1)+'시간';$('bar').style.width=(cap>0?Math.min(100,tot/cap*100):100)+'%';
+$('basis').textContent=basisText();
+$('detail').textContent=n(m)+'컷 · '+(basis==='measured'?'컷당 '+s+'초(재시도 포함)':'총 '+runs(m)+'회 생성')+' · '+Math.abs(cap-tot).toFixed(1)+'시간 '+(ok?'남음':'부족');
+const list=[...new Set([10,15,20,30,m])].sort((a,b)=>a-b),row=x=>[x+'분'+(x===m?' (현재)':''),n(x)+'컷',time(x).toFixed(1)+' h',left(x)>=0?left(x).toFixed(1)+' h':'초과 '+(-left(x)).toFixed(1)+' h'];
+$('rows').innerHTML=list.map(x=>'<tr'+(x===m?' class="now"':'')+'><td>'+row(x).join('</td><td>')+'</td></tr>').join('');
+report=['Cinema Studio 제작 시간 추정',basisText(),...ids.map((k,i)=>names[i]+' '+$(k).value+units[i]),'',$('state').textContent,'주간 생성 시간 '+$('total').textContent+' '+$('cap').textContent,$('detail').textContent,'','분량별 비교 (분량 · 필요한 컷 · 생성 시간 · 여유)',...list.map(x=>row(x).join(' · ')),'','각본, 음성, 검수, 편집과 최종 출력 시간은 별도입니다.'].join('\n')}
+function release(){measured=null;$('tries').readOnly=false}
+ids.forEach(k=>$(k).oninput=()=>{$('msg').textContent='';
+if(basis==='measured'&&k==='clip'){const p=measured.prev;$('secs').value=p.secs;$('tries').value=p.tries;basis=p.basis;release();$('msg').textContent='컷 길이가 바뀌어 이전 실측 평균을 해제했습니다. 같은 길이로 다시 측정해 주세요.'}
+else if(k==='secs'||k==='tries'){basis='manual';release()}
+calc()});
+calc();
+$('use').onclick=()=>{const e=+$('elapsed').value,kept=+$('kept').value,c=+$('clip').value,v=e*60/kept;
+if($('clip').value===''||!$('clip').validity.valid||!(c>=1&&c<=60)){$('msg').textContent='한 컷 길이를 먼저 확인하세요.';return}
+if($('elapsed').value===''||$('kept').value===''||!$('elapsed').validity.valid||!$('kept').validity.valid||!(e>0)||!Number.isInteger(kept)||kept<1||!(v>=1&&v<=86400)){$('msg').textContent='생성 시간과 채택 수를 확인하세요. 채택 수는 1 이상의 정수입니다.';return}
+const prev=basis==='measured'?measured.prev:{secs:$('secs').value,tries:$('tries').value,basis};
+measured={elapsed:e,kept,clip:c,prev};basis='measured';$('secs').value=Math.ceil(v);$('tries').value=1;$('tries').readOnly=true;
+$('msg').textContent='재시도가 포함된 컷당 '+Math.ceil(v)+'초 적용 · 시도 횟수 1 고정';calc()};
+$('save').onclick=()=>{if(!report)return;const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+report],{type:'text/plain;charset=utf-8'}));a.download='Studio-estimate.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 </script></html>

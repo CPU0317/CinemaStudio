@@ -3,10 +3,41 @@ const html=fs.readFileSync(__dirname+'/Studio.html','utf8'),els={}
 for(const [,id] of html.matchAll(/id="(.*?)"/g))els[id]={parentNode:{textContent:id},style:{},value:'',validity:{valid:true}}
 for(const [,id,val] of html.matchAll(/id="(\w+)" type="number"[^>]*value="(\d+)"/g))els[id].value=val
 let js=html.split('<script>')[1].split('</script>')[0]
-vm.runInNewContext(js.replace('PC_DATA_HERE',Buffer.from(JSON.stringify({gpu:['RTX 3060, 12288, 9100, 555']})).toString('base64')),{document:{getElementById:id=>els[id]},TextDecoder,atob})
+const saved=[]
+vm.runInNewContext(js.replace('PC_DATA_HERE',Buffer.from(JSON.stringify({gpu:['RTX 3060, 12288, 9100, 555']})).toString('base64')),{document:{getElementById:id=>els[id],createElement:()=>({click(){}})},TextDecoder,atob,isFinite,Blob:class{constructor(parts){saved.push(parts.join(''))}},URL:{createObjectURL:()=>'blob:',revokeObjectURL(){}},setTimeout:()=>{}})
+const set=(id,v)=>{els[id].value=String(v);els[id].oninput?.()},rows=()=>els.rows.innerHTML.split('<tr').length-1
 assert(els.pc.textContent.includes('RTX 3060'))
 assert.equal(els.total.textContent,'24.9시간')
 els.mins.value='30';els.mins.oninput();assert(els.state.textContent.includes('초과'))
 els.clip.value='';els.clip.oninput();assert(els.result.hidden)
 els.clip.value='5';els.elapsed.value='30';els.kept.value='3';els.use.onclick();assert.equal(els.total.textContent,'60.0시간')
+
+// 기준 구분과 비교표
+set('mins',15);set('secs',166);set('tries',3);set('clip',5)
+assert.equal(els.total.textContent,'24.9시간');assert(els.basis.textContent.includes('직접 입력'));assert.equal(els.tries.readOnly,false)
+assert.equal(rows(),4);assert(els.rows.innerHTML.includes('class="now"><td>15분 (현재)'))
+set('mins',25);assert.equal(rows(),5);assert(els.rows.innerHTML.includes('25분 (현재)'))
+set('mins',30);assert(els.rows.innerHTML.includes('초과 '));set('mins',15)
+// 잘못된 실측 입력은 거부하고 기존 값을 유지한다
+for(const [e,k] of [['30','0'],['30','1.5'],['-5','3'],['','3'],['30',''],['0','3'],['abc','3'],['100000','1'],['-30','-3']]){
+ els.elapsed.value=e;els.kept.value=k;els.use.onclick()
+ assert(els.msg.textContent.includes('확인하세요'),e+'/'+k);assert.equal(els.secs.value,'166');assert.equal(els.total.textContent,'24.9시간')}
+set('clip','');els.elapsed.value='30';els.kept.value='3';els.use.onclick();assert(els.msg.textContent.includes('한 컷 길이'));assert.equal(els.secs.value,'166');set('clip',5)
+// 실측 평균 적용: 재시도 포함이므로 시도 1 고정, 반복 적용해도 중복 반영되지 않는다
+els.use.onclick();assert.equal(els.total.textContent,'30.0시간');assert.equal(els.tries.value,'1');assert.equal(els.tries.readOnly,true);assert(els.basis.textContent.includes('실측 평균'))
+els.use.onclick();assert.equal(els.total.textContent,'30.0시간');assert.equal(els.tries.value,'1')
+els.elapsed.value='15';els.use.onclick();assert.equal(els.total.textContent,'15.0시간')
+assert(els.detail.textContent.includes('재시도 포함'))
+// 저장 내용은 화면 수치와 같다
+els.save.onclick();let txt=saved.at(-1)
+for(const id of ['total','cap','detail','state','basis'])assert(txt.includes(els[id].textContent),id)
+assert(txt.includes('15분 (현재) · 180컷 · 15.0 h'))
+// 컷 길이를 바꾸면 이전 실측은 해제되고 측정 전 값으로 돌아간다
+set('clip',4);assert(els.msg.textContent.includes('해제'));assert.equal(els.secs.value,'166');assert.equal(els.tries.value,'3');assert.equal(els.tries.readOnly,false)
+assert(els.basis.textContent.includes('직접 입력'));assert.equal(els.total.textContent,'31.1시간')
+// 실측 후 생성 시간을 직접 고치면 직접 입력 기준이 된다
+set('clip',5);els.elapsed.value='30';els.kept.value='3';els.use.onclick();set('secs',100);assert(els.basis.textContent.includes('직접 입력'));assert.equal(els.tries.readOnly,false)
+set('clip',4);assert.equal(els.secs.value,'100');assert.equal(els.msg.textContent,'')
+// 입력 오류 중에는 저장하지 않는다
+set('clip','');const before=saved.length;els.save.onclick();assert.equal(saved.length,before)
 console.log('PASS')
