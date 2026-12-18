@@ -12,6 +12,14 @@
 #cutLog{white-space:pre-line;overflow-wrap:anywhere;max-height:16rem;overflow:auto}
 #cutInfo{color:#64d5bb}
 @media(max-width:560px){#cuts .grid{grid-template-columns:1fr}}
+#board{margin-top:16px}
+#board textarea,#board select{width:100%;background:#0c1119;color:white;font:inherit;border:1px solid #3c4758;border-radius:8px;padding:9px;margin:5px 0 12px}
+#board label{min-width:0}
+#board textarea{resize:vertical}
+#board button:disabled{opacity:.5;cursor:default}
+#shotList{white-space:pre-wrap;overflow-wrap:anywhere;max-height:18rem;overflow:auto}
+#boardInfo{color:#64d5bb}
+@media(max-width:560px){#board .grid{grid-template-columns:1fr}}
 </style>
 <header><span>◈　CINEMA STUDIO</span><span>LOCAL　/　0.1</span></header>
 <h1>한 주에 한 편, 가능할까?</h1>
@@ -57,6 +65,25 @@
 <button id="cutAdd">시도 추가</button> <button id="cutUndo" disabled>마지막 추가 취소</button> <button id="cutSave" disabled>기록 JSON 저장</button>
 <p id="cutInfo" role="status"></p><div id="cutLog"></div>
 <small>추가한 기록만 저장합니다. 채택률은 생성 시도 기준이며 영상 품질 검수는 별도로 진행합니다.</small>
+</article>
+<article id="board">
+<h2>07　콘티 초안</h2>
+<p>공통 출처 하나를 쓰는 작품용입니다. 장면별로 연출과 대사를 입력하고 추가하세요. 새로고침 전에 저장하세요.</p>
+<div class="grid">
+<label>작품명<input id="storyTitle"></label><label>공통 출처<input id="storyOrigin"></label>
+<label>사용 권한<select id="storyRights"><option value="pending">미확인</option><option value="original">직접 창작</option><option value="licensed">사용 허가</option></select></label>
+<label>원고 또는 허가 근거<input id="storyEvidence"></label>
+</div>
+<label>편집할 장면<select id="shotPick"><option value="">새 장면</option></select></label>
+<label>길이 (밀리초)<input id="shotMs" type="number" min="1" step="1" value="5000"></label>
+<div class="grid">
+<label>화면과 연출<textarea id="shotVisual" rows="3"></textarea></label>
+<label>대사·내레이션 (선택)<textarea id="shotScript" rows="3"></textarea></label>
+</div>
+<button id="shotApply">장면 추가</button> <button id="shotCancel">입력 취소</button>
+<button id="shotUp" disabled>앞으로</button> <button id="shotDown" disabled>뒤로</button>
+<button id="storySave">콘티 JSON 저장</button>
+<p id="boardInfo" role="status"></p><div id="shotList"></div>
 </article>
 <footer>오프라인 계산기 · 입력값은 새로고침 시 초기화됩니다. 각본, 음성, 검수, 편집과 최종 출력 시간은 별도입니다.</footer>
 <script>
@@ -165,4 +192,70 @@ $('cutSave').onclick=()=>{
  a.download='six-cuts-'+cutSource+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 };
 renderCuts();
+const shots=[];
+let editing=-1,shotDirty=false;
+function boardRender(message=''){
+ const pick=$('shotPick');
+ pick.innerHTML='<option value="">새 장면</option>'+shots.map((s,i)=>
+  '<option value="'+i+'">'+(i+1)+'번 · '+s.id+'</option>').join('');
+ pick.value=editing<0?'':String(editing);
+ pick.disabled=shotDirty;
+ $('shotApply').textContent=editing<0?'장면 추가':'수정 적용';
+ $('shotUp').disabled=shotDirty||editing<=0;
+ $('shotDown').disabled=shotDirty||editing<0||editing===shots.length-1;
+ let end=0;
+ $('shotList').textContent=shots.map((s,i)=>{
+  const start=end;
+  end+=s.duration_ms;
+  return (i+1)+' · '+s.id+'　'+(start/1000).toFixed(3)+'–'+(end/1000).toFixed(3)+'초\n'+
+   s.visual+(s.script?'\n“'+s.script+'”':'');
+ }).join('\n\n');
+ const pending=$('storyRights').value==='pending'||!$('storyEvidence').value.trim();
+ $('boardInfo').textContent=[message,shots.length+'컷 · '+(end/1000).toFixed(3)+'초',
+  pending?'사용 근거 확인 필요':'사용 근거 입력됨'].filter(Boolean).join('　');
+}
+function selectShot(i){
+ editing=i;shotDirty=false;
+ const shot=shots[i];
+ $('shotMs').value=String(shot?.duration_ms??5000);
+ $('shotVisual').value=shot?.visual??'';
+ $('shotScript').value=shot?.script??'';
+ boardRender();
+}
+$('shotPick').onchange=()=>selectShot($('shotPick').value===''?-1:Number($('shotPick').value));
+$('shotCancel').onclick=()=>selectShot(-1);
+for(const id of ['shotMs','shotVisual','shotScript'])$(id).oninput=()=>{
+ if(!shotDirty){shotDirty=true;boardRender('추가 또는 수정 적용 후 저장하세요.')}
+};
+for(const id of ['storyRights','storyEvidence'])$(id).oninput=()=>boardRender();
+$('shotApply').onclick=()=>{
+ const duration_ms=Number($('shotMs').value),visual=$('shotVisual').value.trim();
+ const total=shots.reduce((sum,s,i)=>i===editing?sum:sum+s.duration_ms,duration_ms);
+ if(!visual||!Number.isSafeInteger(duration_ms)||duration_ms<=0||!Number.isSafeInteger(total)){
+  boardRender('화면 설명과 양의 정수 길이를 입력하세요.');return;
+ }
+ const shot={id:shots[editing]?.id??'A'+(shots.length+1),duration_ms,visual,
+  script:$('shotScript').value,cast:[],sources:['S1']};
+ shots[editing<0?shots.length:editing]=shot;
+ selectShot(-1);
+};
+function moveShot(delta){
+ const next=editing+delta;
+ if(shotDirty||!shots[editing]||!shots[next])return;
+ [shots[editing],shots[next]]=[shots[next],shots[editing]];
+ selectShot(next);
+}
+$('shotUp').onclick=()=>moveShot(-1);
+$('shotDown').onclick=()=>moveShot(1);
+$('storySave').onclick=()=>{
+ const title=$('storyTitle').value.trim(),origin=$('storyOrigin').value.trim();
+ if(shotDirty){boardRender('입력 중인 장면을 적용하거나 취소하세요.');return}
+ if(!title||!origin||!shots.length){boardRender('작품명, 출처, 장면을 확인하세요.');return}
+ const source={origin,rights:$('storyRights').value,evidence:$('storyEvidence').value.trim()};
+ const project={title,sources:{S1:source},characters:{},shots};
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([JSON.stringify(project,null,2)],{type:'application/json'}));
+ a.download='story.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+selectShot(-1);
 </script></html>

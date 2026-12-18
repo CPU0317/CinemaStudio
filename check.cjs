@@ -103,5 +103,39 @@ function checkCuts(){
  return log
 }
 const cutFixture=checkCuts()
-checkSummary().then(()=>console.log(process.argv.includes('--cuts-json')?JSON.stringify(cutFixture):'PASS'))
+function checkStoryboard(){
+ const before=saved.length
+ const pick=i=>{set('shotPick',i);els.shotPick.onchange()}
+ const apply=(ms,visual,script='')=>{
+  set('shotMs',ms);set('shotVisual',visual);set('shotScript',script)
+  els.shotApply.onclick()
+ }
+ set('storyTitle','시험');set('storyRights','pending')
+ apply(0,'오류');els.storySave.onclick();assert.equal(saved.length,before)
+ apply(1500,'문을 연다','누구세요?')
+ apply(2000,'<장면>')
+ els.storySave.onclick();assert.equal(saved.length,before)
+ set('storyOrigin','시험 원고')
+ pick(1);els.shotUp.onclick()
+ assert.equal(els.shotVisual.value,'<장면>')
+ assert(els.shotUp.disabled)
+ set('shotScript','수정 중')
+ assert(els.shotPick.disabled&&els.shotDown.disabled)
+ els.storySave.onclick();assert.equal(saved.length,before)
+ els.shotCancel.onclick();pick(0)
+ assert.equal(els.shotScript.value,'')
+ apply(2500,'<장면>')
+ assert(els.shotList.textContent.includes('2.500–4.000초'))
+ assert(els.shotList.textContent.includes('<장면>'))
+ assert(els.boardInfo.textContent.includes('확인 필요'))
+ els.storySave.onclick()
+ const project=JSON.parse(saved.at(-1))
+ assert.deepEqual(project.shots.map(s=>s.id),['A2','A1'])
+ assert.equal(project.shots[1].script,'누구세요?')
+ assert.equal(project.shots[0].script,'')
+ return project
+}
+const boardFixture=checkStoryboard()
+checkSummary().then(()=>console.log(process.argv.includes('--cuts-json')?JSON.stringify(cutFixture):
+ process.argv.includes('--board-json')?JSON.stringify(boardFixture):'PASS'))
  .catch(err=>{console.error(err);process.exitCode=1})
