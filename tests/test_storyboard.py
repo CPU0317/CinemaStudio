@@ -73,3 +73,13 @@ class Storyboard(unittest.TestCase):
         board = build(doc)
         self.assertEqual(board["duration_ms"], 600000)
         self.assertEqual(board["timeline"][-1]["start_ms"], 595000)
+
+    def test_optional_image_digest(self):
+        doc = fixture()
+        actor = doc["characters"]["C1"]
+        actor["reference_sha256"] = "a0" * 32
+        self.assertEqual(build(doc)["blocked_shots"], [])
+        for bad in ("file.png", "a" * 63, "x" * 64, None, 42):
+            actor["reference_sha256"] = bad
+            with self.assertRaises(ValueError):
+                build(doc)
