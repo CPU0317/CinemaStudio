@@ -7,7 +7,7 @@ const saved=[]
 let replaceBoard=false,requested=0
 vm.runInNewContext(js.replace('PC_DATA_HERE',Buffer.from(JSON.stringify({gpu:['RTX 3060, 12288, 9100, 555']})).toString('base64')),{crypto:require('node:crypto').webcrypto,
  createImageBitmap:async file=>{if(file.bad)throw Error();return {close(){}}},
- confirm:()=>{requested++;return replaceBoard},document:{getElementById:id=>els[id],createElement:()=>({click(){}})},TextDecoder,atob,isFinite,Blob:class{constructor(parts){saved.push(parts.join(''))}},URL:{createObjectURL:()=>'blob:',revokeObjectURL(){}},setTimeout:()=>{}})
+ confirm:()=>{requested++;return replaceBoard},document:{getElementById:id=>els[id],createElement:()=>({click(){},children:[],appendChild(child){this.children.push(child)}})},TextDecoder,atob,isFinite,Blob:class{constructor(parts){saved.push(parts.join(''))}},URL:{createObjectURL:()=>'blob:',revokeObjectURL(){}},setTimeout:()=>{}})
 const set=(id,v)=>{els[id].value=String(v);els[id].oninput?.()},rows=()=>els.rows.innerHTML.split('<tr').length-1
 assert(els.pc.textContent.includes('RTX 3060'))
 assert.equal(els.total.textContent,'24.9시간')
@@ -246,6 +246,48 @@ async function checkReopen(){
  els.imageClear.onclick()
  assert(!Object.hasOwn(save().characters.C1,'reference_sha256'))
 }
-Promise.all([checkSummary(),checkReopen()]).then(()=>console.log(process.argv.includes('--cuts-json')?JSON.stringify(cutFixture):
+async function checkJobs(){
+ const body=els.jobRows,filter=els.jobFilter,input=els.jobFile
+ body.replaceChildren=()=>{body.children=[]}
+ body.appendChild=child=>body.children.push(child)
+ const first={shot:'<img src=x>',attempt:1,state:'failed'}
+ const report={shots:2,unregistered:['A02'],attempts:[first,{...first,attempt:2,state:'succeeded'}],
+  counts:{failed:1,succeeded:1}}
+ const choose=file=>{input.files=[file];return input.onchange()}
+ const load=data=>choose({size:100,arrayBuffer:async()=>Buffer.from(JSON.stringify(data))})
+ const show=value=>{filter.value=value;filter.onchange();return body.children.length}
+ await load(report)
+ assert(!els.jobPanel.hidden)
+ assert(els.jobStats.textContent.includes('전체 2장면 · 미등록 1장면 · 등록 시도 2건'))
+ assert.equal(body.children[0].children[0].textContent,first.shot)
+ assert.equal(show('review'),2)
+ assert.equal(show('active'),0)
+ assert.equal(show('missing'),1)
+ assert.equal(show('failed'),1)
+ assert.equal(show('succeeded'),1)
+ assert.equal(show('all'),3)
+ for(const bad of [{shots:1},{counts:{}},{unregistered:[first.shot]},
+    {attempts:[first,first],counts:{failed:2}},{attempts:[{...first,state:'other'}],counts:{other:1}}]){
+  await load({...report,...bad})
+  assert(els.jobPanel.hidden)
+  assert.equal(body.children.length,0)
+ }
+ await choose({size:4194305,arrayBuffer:()=>{throw Error()}})
+ assert(els.jobPanel.hidden)
+ let release
+ const stale=choose({size:10,arrayBuffer:()=>new Promise(r=>{release=r})})
+ await choose({size:400,arrayBuffer:async()=>Buffer.from('\ufeff'+JSON.stringify(report),'utf16le')})
+ release(Buffer.from('{}'));await stale
+ assert(!els.jobPanel.hidden)
+ assert.equal(show('all'),3)
+ const states=['running','pending','failed','succeeded','unknown','unavailable','unchecked']
+ const attempts=Array.from({length:357},(_,i)=>({shot:'장면'+i,attempt:1,state:states[i%7]}))
+ await load({shots:360,attempts,unregistered:['X','Y','Z'],counts:Object.fromEntries(states.map(s=>[s,51]))})
+ assert.equal(show('all'),360)
+ assert.equal(show('review'),207)
+ assert.equal(show('active'),102)
+ assert.equal(show('succeeded'),51)
+}
+Promise.all([checkSummary(),checkReopen(),checkJobs()]).then(()=>console.log(process.argv.includes('--cuts-json')?JSON.stringify(cutFixture):
  process.argv.includes('--board-json')?JSON.stringify(boardFixture):process.argv.includes('--cast-json')?JSON.stringify(castFixture):'PASS'))
  .catch(err=>{console.error(err);process.exitCode=1})

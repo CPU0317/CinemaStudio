@@ -2,6 +2,14 @@
 <title>Cinema Studio · 제작 시간표</title>
 <style>
 *{box-sizing:border-box}body{background:#0c1017;color:#f4f5f9;font:16px/1.65 "Malgun Gothic",sans-serif;margin:0 auto;padding:28px 5%;max-width:1140px}header,section{display:flex;justify-content:space-between;align-items:center;gap:14px}header{font:700 13px monospace;letter-spacing:2px;color:#f6c380;border-bottom:1px solid #333c47;padding:12px 0 24px}h1{font-size:clamp(27px,4vw,42px);margin:32px 0 0}h2{font-size:19px;margin:0 0 14px}p,small,label,td{color:#b9c3d4}p{margin:6px 0 22px}article{border:1px solid #313947;background:#141b25;border-radius:16px;padding:23px;min-width:0}main{display:grid;grid-template-columns:1fr 1.15fr;gap:16px;margin:16px 0}label{display:block;font-size:14px}input,button{width:100%;background:#0c1119;border:1px solid #3c4758;color:white;font:inherit;border-radius:8px;padding:9px;margin:5px 0 12px}button{cursor:pointer;width:auto;color:#13202c;font-weight:bold;background:#fac786;padding:9px 15px}input:focus{outline:2px solid #f6c380}.grid{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}strong{font-size:36px;color:#ffce91}#meter{height:10px;border-radius:12px;background:#303948;overflow:hidden;margin:15px 0}#bar{background:#64d5bb;height:100%}table{width:100%;text-align:right;border-collapse:collapse;font-size:14px}td,th{padding:8px 2px;border-bottom:1px solid #323c49}td:first-child,th:first-child{text-align:left}#state{color:#64d5bb}#basis{font-size:14px;color:#d3ddeb;margin:4px 0 0;overflow-wrap:anywhere}#msg{flex:1 1 12em;min-width:0;font-size:14px;overflow-wrap:anywhere}tr.now td{color:#ffce91;font-weight:bold}input[readonly]{opacity:.55}#pc{white-space:pre-line;overflow-wrap:anywhere;font-size:14px;color:#d3ddeb}footer{font-size:13px;color:#9baac0;margin:20px 0} @media(max-width:740px){main{grid-template-columns:1fr}article{padding:17px}header{font-size:11px}section{flex-wrap:wrap}}
+#jobView{margin-top:16px;overflow-wrap:anywhere}
+#jobView select{background:#0c1119;color:white;border:1px solid #3c4758;border-radius:8px;padding:10px;font:inherit}
+#jobTable{max-height:22rem;overflow:auto}
+#jobTable th{position:sticky;top:0;background:#141b25}
+#jobTable td:first-child{white-space:pre-wrap;unicode-bidi:isolate}
+#jobTable td{padding:8px}
+#jobTable tr.review td:last-child{color:#ffce91}
+#jobStats{color:#64d5bb;margin:12px 0}
 #summaryView{margin-top:16px;overflow-wrap:anywhere}
 #summaryText{white-space:pre-line;max-height:20rem;overflow:auto;line-height:2}
 #summaryFile{max-width:100%}
@@ -113,6 +121,21 @@
 <button id="storySave">콘티 JSON 저장</button>
 <p id="boardInfo" role="status"></p><div id="shotList"></div>
 </article>
+<article id="jobView">
+<h2>08　장면별 작업 현황</h2>
+<p>프로그램 폴더에서 아래 명령을 실행한 뒤 저장한 파일을 여세요. 조회 당시 기록이며, 실행 성공 후에도 결과물 검수가 필요합니다.</p>
+<code>python shot_jobs.py check-all --file output/story.json &gt; output/jobs.json</code>
+<label>작업 현황 파일 (JSON, 최대 4 MiB)<input id="jobFile" type="file" accept=".json"></label>
+<div id="jobStats" role="status"></div>
+<div id="jobPanel" hidden>
+<section><label>표시 범위　<select id="jobFilter">
+<option value="all">전체 기록</option><option value="review">재확인 필요</option>
+<option value="active">대기 및 실행 중</option><option value="succeeded">실행 성공</option>
+<option value="failed">실행 실패</option><option value="missing">미등록</option>
+</select></label><small id="jobVisible" role="status"></small></section>
+<div id="jobTable"><table aria-label="장면별 작업 시도"><thead><tr><th>장면 ID</th><th>시도 번호</th><th>상태</th></tr></thead><tbody id="jobRows"></tbody></table></div>
+<small>재확인에는 미등록 장면과 실패·이력 미확인·조회 오류·시간 제한으로 건너뛴 시도가 포함됩니다. 이전 실패도 남아 있으니 시도 번호를 확인하세요.</small>
+</div></article>
 <footer>오프라인 계산기 · 입력값은 새로고침 시 초기화됩니다. 각본, 음성, 검수, 편집과 최종 출력 시간은 별도입니다.</footer>
 <script>
 const $=k=>document.getElementById(k),data='PC_DATA_HERE';
@@ -175,6 +198,77 @@ $('summaryFile').onchange=async function(){
   if(current===selection)view.textContent=formatSummary(JSON.parse(raw));
  }catch{
   if(current===selection)view.textContent='영상 요약 파일을 읽지 못했습니다. --videos 출력과 그룹 수를 확인하세요.';
+ }
+};
+const jobLabels=new Map(Object.entries({running:'실행 중',pending:'대기 중',succeeded:'실행 성공',
+ failed:'실행 실패',unknown:'이력 미확인',unavailable:'조회 오류',unchecked:'시간 제한으로 미조회'}));
+function jobRecords({shots,unregistered,attempts,counts}){
+ if(!Number.isSafeInteger(shots)||shots<1||!Array.isArray(unregistered)||!Array.isArray(attempts)||
+    attempts.length+unregistered.length>10000||!counts||typeof counts!=='object'||Array.isArray(counts))throw Error();
+ const seen=new Map(),totals=new Map(),rows=[];
+ const valid=id=>typeof id==='string'&&id.trim();
+ for(const {shot,attempt,state} of attempts){
+  if(!valid(shot)||!Number.isSafeInteger(attempt)||attempt<1||!jobLabels.has(state))throw Error();
+  if(!seen.has(shot))seen.set(shot,new Set());
+  const numbers=seen.get(shot);
+  if(numbers.has(attempt))throw Error();
+  numbers.add(attempt);
+  totals.set(state,(totals.get(state)||0)+1);
+  rows.push({shot,attempt,state});
+ }
+ for(const shot of unregistered){
+  if(!valid(shot)||seen.has(shot))throw Error();
+  seen.set(shot,null);
+  rows.push({shot,attempt:'—',state:'missing'});
+ }
+ if(seen.size!==shots||Object.keys(counts).length!==totals.size||
+    [...totals].some(([key,n])=>counts[key]!==n))throw Error();
+ return rows;
+}
+let jobSelection=0,jobData=[];
+function showJobs(){
+ const filter=$('jobFilter').value,body=$('jobRows');
+ body.replaceChildren();
+ let visible=0;
+ for(const {shot,attempt,state} of jobData){
+  const active=state==='pending'||state==='running',review=!active&&state!=='succeeded';
+  if(filter!=='all'&&filter!==state&&!(filter==='review'&&review)&&!(filter==='active'&&active))continue;
+  const row=document.createElement('tr');
+  if(review)row.className='review';
+  for(const value of [shot,attempt,jobLabels.get(state)||'미등록']){
+   const cell=document.createElement('td');
+   cell.textContent=String(value);
+   row.appendChild(cell);
+  }
+  body.appendChild(row);
+  visible++;
+ }
+ $('jobVisible').textContent=visible?visible+'행 표시':'해당 기록이 없습니다.';
+}
+$('jobFilter').onchange=showJobs;
+$('jobFile').onchange=async function(){
+ const version=++jobSelection,file=this.files[0],stats=$('jobStats');
+ this.value='';
+ jobData=[];
+ $('jobPanel').hidden=true;
+ $('jobRows').replaceChildren();
+ stats.textContent=file?'파일 확인 중…':'';
+ if(!file)return;
+ try{
+  if(file.size>4194304)throw Error();
+  const bytes=new Uint8Array(await file.arrayBuffer());
+  if(version!==jobSelection)return;
+  const encoding=bytes[0]===255&&bytes[1]===254?'utf-16le':'utf-8';
+  const report=JSON.parse(new TextDecoder(encoding,{fatal:true}).decode(bytes));
+  jobData=jobRecords(report);
+  const details=[...jobLabels].filter(([k])=>report.counts[k]).map(([k,v])=>v+' '+report.counts[k]+'건');
+  stats.textContent=['전체 '+report.shots+'장면','미등록 '+report.unregistered.length+'장면',
+    '등록 시도 '+report.attempts.length+'건',...details].join(' · ');
+  $('jobFilter').value='all';
+  showJobs();
+  $('jobPanel').hidden=false;
+ }catch{
+  if(version===jobSelection)stats.textContent='check-all 결과와 파일 크기를 확인하세요. 최대 4 MiB, 10,000행까지 표시합니다.';
  }
 };
 const cutNames={harbor:'항구',forest:'숲',portrait:'인물',lake:'호수',ripples:'물결',dawn:'새벽'};
