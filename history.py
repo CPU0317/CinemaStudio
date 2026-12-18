@@ -134,10 +134,14 @@ def local_history():
     return _local_json("/history?max_items=100")
 
 
-def local_job(job):
-    """Read a snapshot only. Missing history never authorizes another submission."""
+def validate_job_id(job):
     if not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", job):
         raise ValueError("Expected a canonical lowercase prompt UUID")
+
+
+def local_job(job):
+    """Read a snapshot only. Missing history never authorizes another submission."""
+    validate_job_id(job)
     queue = _local_json("/queue")
     if not isinstance(queue, dict):
         raise ValueError("Invalid queue")
