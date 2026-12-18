@@ -93,6 +93,15 @@ function checkCuts(){
  add('forest','failed');assert(els.cutSource.disabled)
  assert.equal(exportLog().scenes.forest[0].consistency,null)
  els.cutUndo.onclick();assert(!els.cutSource.disabled);assert(els.cutSave.disabled)
+ set('cutModel','Test-1.0')
+ add('forest','failed');assert(els.cutSave.disabled)
+ set('cutWidth',1280);set('cutHeight',704);set('cutSeconds',5)
+ add('forest','failed');assert(els.cutModel.disabled)
+ assert.deepEqual(exportLog().settings,{model:'Test-1.0',width:1280,height:704,seconds:5})
+ set('cutWidth',640);add('forest','kept')
+ assert.equal(exportLog().scenes.forest.length,1)
+ els.cutUndo.onclick();assert(!els.cutModel.disabled)
+ for(const k of ['cutModel','cutWidth','cutHeight','cutSeconds'])set(k,'')
  set('cutSource','simulation')
  add('forest','failed',2000);add('forest','mismatch');add('lake','rejected')
  assert.deepEqual(cutRow('숲'),['2','0','0.0%','1','1','3000','9000','17500'])
@@ -369,7 +378,7 @@ async function checkMemory(){
  assert(els.cutUndo.disabled)
  els.memoryClear.onclick()
 }
-let resumedFixture
+let resumedFixture,settingsFixture
 async function checkResume(){
  const file=els.cutFile
  const choose=(text,size=512)=>{file.files=[{size,text}];return file.onchange()}
@@ -459,8 +468,34 @@ async function checkResume(){
  await load(sample);apply.onclick()
  assert.equal(els.secs.value,166);assert(els.cutEstimateInfo.textContent.includes('86400'))
 
+ const settings={model:'Model_A-1',width:1280,height:704,seconds:5}
+ const configured={...cutFixture,source:'manual',settings}
+ await load(configured)
+ assert.equal(els.cutModel.value,settings.model);assert(els.cutWidth.disabled)
+ assert.deepEqual(exported(),configured)
+ set('clip',4);apply.onclick();assert(els.cutEstimateInfo.textContent.includes('기록은 5초'))
+ assert.equal(els.secs.value,166)
+ set('clip',5);apply.onclick();els.save.onclick()
+ assert(saved.at(-1).includes('Model_A-1 · 1280×704 · 5초'))
+ for(const invalid of [null,{}, {...settings,width:true},{...settings,seconds:61},
+   {...settings,model:'../x'},{...settings,height:0},{...settings,extra:1}]){
+  await load({...configured,settings:invalid});assert.deepEqual(exported(),configured)
+ }
+ await choose(async()=>JSON.stringify(configured).replace('"width":','"width":99,"width":'))
+ assert(els.cutFileInfo.textContent.includes('못했습니다'))
+ replaceBoard=false
+ await load(cutFixture);assert.deepEqual(exported(),configured)
+ replaceBoard=true
+ set('cutScene','forest');set('cutResult','failed');set('cutTime',2000)
+ set('cutVRAM',8700);set('cutRAM',16000);els.cutAdd.onclick()
+ settingsFixture=exported()
+ assert.deepEqual(settingsFixture.settings,settings)
+ assert.equal(settingsFixture.scenes.forest.length,4)
+ await load(cutFixture);assert.equal(els.cutModel.value,'');assert.deepEqual(exported(),cutFixture)
+
 }
 Promise.all([checkSummary(),checkReopen(),checkJobs()]).then(checkRevision).then(checkMemory).then(checkResume).then(()=>console.log(
+ process.argv.includes('--settings-json')?JSON.stringify(settingsFixture):
  process.argv.includes('--resumed-json')?JSON.stringify(resumedFixture):
  process.argv.includes('--memory-json')?JSON.stringify(memoryFixture):
  process.argv.includes('--revision-json')?JSON.stringify(revisionFixture):process.argv.includes('--cuts-json')?JSON.stringify(cutFixture):
