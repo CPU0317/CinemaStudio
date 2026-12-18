@@ -1,3 +1,7 @@
+import json
+from pathlib import Path
+import shutil
+import subprocess
 import unittest
 from history import summarize
 
@@ -51,6 +55,22 @@ class VideoReport(unittest.TestCase):
     def report(self, *items):
         from history import video_report
         return video_report(dict(enumerate(items)))
+
+    @unittest.skipUnless(shutil.which("node"), "Node is required for the UI fixture")
+    def test_cut_resolution_comparison(self):
+        cached = video(length=77)
+        cached["status"]["messages"].append(["execution_cached", {"nodes": ["3"]}])
+        report = self.report(video(), video(), video(model="other", length=81),
+                             video(width=960, length=55), cached)
+        check = Path(__file__).resolve().parents[1] / "check.cjs"
+        result = subprocess.check_output(
+            ["node", str(check), "--compare-json"], input=json.dumps(report).encode(),
+            timeout=20).decode("utf-8")
+        self.assertIn("같은 해상도 2 / 3그룹", result)
+        self.assertIn("M1 · 121프레임 · 성공 2건", result)
+        self.assertIn("M2 · 81프레임 · 성공 1건", result)
+        for excluded in ("77프레임", "55프레임", "private", "hidden prompt"):
+            self.assertNotIn(excluded, result)
 
     def test_groups_and_privacy(self):
         result = self.report(video(), video(5000), video(model="other"),
