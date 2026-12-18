@@ -137,6 +137,7 @@ function checkStoryboard(){
  return project
 }
 const boardFixture=checkStoryboard()
+let castFixture
 async function checkReopen(){
  const file=els.storyFile
  const load=(text,size=100)=>{file.files=[{size,text}];return file.onchange()}
@@ -172,7 +173,37 @@ async function checkReopen(){
  assert.equal(els.storyTitle.value,'수정 중')
  set('shotVisual','다음 장면');els.shotApply.onclick()
  assert.deepEqual(save().shots.map(s=>s.id),['A3','A1','A4'])
+ set('storyRights','original');set('storyEvidence','초안')
+ set('refId','S2');set('refName','의상 자료');set('refRights','pending')
+ const count=saved.length
+ els.storySave.onclick();assert.equal(saved.length,count)
+ els.refApply.onclick()
+ set('refId','C1');set('refName','상인');set('refLook','푸른 옷')
+ set('refSources','S1, S3');els.refApply.onclick()
+ assert(els.boardInfo.textContent.includes('외형'))
+ set('refSources','S1, S2');els.refApply.onclick()
+ set('shotPick',0);els.shotPick.onchange()
+ set('shotCast','C1, C1');els.shotApply.onclick()
+ assert(els.boardInfo.textContent.includes('ID'))
+ set('shotCast','C1');els.shotApply.onclick()
+ set('shotPick',1);els.shotPick.onchange()
+ set('shotRefs','S1,S2');els.shotApply.onclick()
+ assert.equal(els.shotList.textContent.split('[근거 확인 필요]').length,3)
+ castFixture=save()
+ assert.equal(castFixture.characters.C1.appearance,'푸른 옷')
+ await open(original);await open(castFixture)
+ assert.deepEqual(save(),castFixture)
+ await open({...castFixture,characters:{}})
+ assert.deepEqual(save(),castFixture)
+ set('refId','S2');els.refLoad.onclick()
+ assert.equal(els.refName.value,'의상 자료')
+ set('refRights','licensed');set('refEvidence','허가 기록');els.refApply.onclick()
+ assert(!els.shotList.textContent.includes('[근거 확인 필요]'))
+ set('shotPick',0);els.shotPick.onchange()
+ assert.equal(els.shotCast.value,'C1')
+ set('shotVisual','수정');els.shotApply.onclick()
+ assert.deepEqual(save().shots[0].cast,['C1'])
 }
 Promise.all([checkSummary(),checkReopen()]).then(()=>console.log(process.argv.includes('--cuts-json')?JSON.stringify(cutFixture):
- process.argv.includes('--board-json')?JSON.stringify(boardFixture):'PASS'))
+ process.argv.includes('--board-json')?JSON.stringify(boardFixture):process.argv.includes('--cast-json')?JSON.stringify(castFixture):'PASS'))
  .catch(err=>{console.error(err);process.exitCode=1})

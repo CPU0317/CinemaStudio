@@ -69,13 +69,31 @@
 <article id="board">
 <h2>07　콘티 초안</h2>
 <label>이 화면에서 저장한 콘티 불러오기 (JSON, 최대 4 MiB)<input id="storyFile" type="file" accept=".json"></label>
-<p>공통 출처 하나를 쓰는 작품용입니다. 장면별로 연출과 대사를 입력하고 추가하세요. 새로고침 전에 저장하세요.</p>
+<p>기본 출처는 S1입니다. 장면별로 연출과 대사를 입력하고 추가하세요. 새로고침 전에 저장하세요.</p>
 <div class="grid">
-<label>작품명<input id="storyTitle"></label><label>공통 출처<input id="storyOrigin"></label>
+<label>작품명<input id="storyTitle"></label><label>기본 출처 S1<input id="storyOrigin"></label>
 <label>사용 권한<select id="storyRights"><option value="pending">미확인</option><option value="original">직접 창작</option><option value="licensed">사용 허가</option></select></label>
 <label>원고 또는 허가 근거<input id="storyEvidence"></label>
 </div>
+<details>
+<summary>추가 출처와 등장인물 관리</summary>
+<p>출처는 S2, S3, 인물은 C1, C2처럼 번호를 붙입니다. 기존 ID를 입력하고 불러오면 내용을 수정할 수 있습니다.</p>
+<div class="grid">
+<label>자료 ID<input id="refId" placeholder="S2 또는 C1"></label>
+<label>출처 또는 인물 이름<input id="refName"></label>
+<label>출처의 사용 권한<select id="refRights"><option value="pending">미확인</option><option value="original">직접 창작</option><option value="licensed">사용 허가</option></select></label>
+<label>출처의 사용 근거<input id="refEvidence"></label>
+<label>인물 외형<input id="refLook"></label>
+<label>인물의 출처 ID<input id="refSources" placeholder="S1, S2"></label>
+</div>
+<button id="refLoad">ID 불러오기</button> <button id="refApply">자료 적용</button> <button id="refClear">입력 초기화</button>
+</details>
+<p id="refList" style="white-space:pre-line;overflow-wrap:anywhere"></p>
 <label>편집할 장면<select id="shotPick"><option value="">새 장면</option></select></label>
+<div class="grid">
+<label>등장인물 ID (선택)<input id="shotCast" placeholder="C1, C2"></label>
+<label>장면 출처 ID (기본 S1)<input id="shotRefs" placeholder="S1, S2"></label>
+</div>
 <label>길이 (밀리초)<input id="shotMs" type="number" min="1" step="1" value="5000"></label>
 <div class="grid">
 <label>화면과 연출<textarea id="shotVisual" rows="3"></textarea></label>
@@ -194,6 +212,55 @@ $('cutSave').onclick=()=>{
 };
 renderCuts();
 const shots=[];
+let people={},extras={},refDirty=false;
+const refFields=['refId','refName','refRights','refEvidence','refLook','refSources'];
+function refReset(){
+ for(const k of refFields)$(k).value=k==='refRights'?'pending':'';
+ refDirty=false;
+}
+function refIds(value){
+ return value.trim()?value.split(',').map(v=>v.trim()):[];
+}
+function validRefs(ids,table){
+ return Array.isArray(ids)&&new Set(ids).size===ids.length&&
+  ids.every(id=>typeof id==='string'&&Object.hasOwn(table,id));
+}
+for(const k of refFields)$(k).oninput=()=>{refDirty=true};
+$('refClear').onclick=()=>{refReset();boardRender()};
+$('refLoad').onclick=()=>{
+ const id=$('refId').value.trim();
+ if(!Object.hasOwn(people,id)&&!Object.hasOwn(extras,id))return boardRender('등록한 ID를 확인하세요.');
+ if(refFields.slice(1).some(k=>k==='refRights'?$(k).value!=='pending':$(k).value)&&!confirm('자료 입력란을 교체할까요?'))return;
+ refReset();
+ $('refId').value=id;
+ const p=people[id],s=extras[id];
+ $('refName').value=p?p.name:s.origin;
+ if(p){
+  $('refLook').value=p.appearance;
+  $('refSources').value=p.sources.join(', ');
+ }else{
+  $('refRights').value=s.rights;
+  $('refEvidence').value=s.evidence;
+ }
+ boardRender();
+};
+$('refApply').onclick=()=>{
+ const id=$('refId').value.trim(),name=$('refName').value.trim();
+ const appearance=$('refLook').value.trim(),sources=refIds($('refSources').value);
+ const rights=$('refRights').value||'pending',evidence=$('refEvidence').value.trim();
+ if(!name)return boardRender('출처 또는 이름을 입력하세요.');
+ if(/^C[1-9][0-9]*$/.test(id)){
+  if(!appearance||!sources.length||!validRefs(sources,{S1:true,...extras})||evidence||rights!=='pending')
+   return boardRender('인물 외형과 출처 ID를 확인하고 출처 권한 입력란은 비워 두세요.');
+  if(people[id]&&!confirm('기존 인물 정보를 수정할까요?'))return;
+  people[id]={name,appearance,sources};
+ }else if(/^S[1-9][0-9]*$/.test(id)&&id!=='S1'){
+  if(appearance||sources.length)return boardRender('출처 등록 시 인물 입력란은 비워 두세요.');
+  if(extras[id]&&!confirm('기존 출처 정보를 수정할까요?'))return;
+  extras[id]={origin:name,rights,evidence};
+ }else return boardRender('추가 출처 S2 또는 인물 C1 형식의 ID를 입력하세요.');
+ refReset();boardRender();
+};
 const boardLimit=4*1024*1024;
 function parseBoard(text){
  const data=JSON.parse(text);
@@ -201,11 +268,19 @@ function parseBoard(text){
   Object.keys(obj).length===keys.length&&keys.every(k=>Object.hasOwn(obj,k));
  const line=v=>typeof v==='string'&&!/[\r\n]/.test(v);
  if(!exact(data,['title','sources','characters','shots'])||!line(data.title)||!data.title.trim()||
-    !exact(data.characters,[])||!exact(data.sources,['S1'])||
+    !data.characters||typeof data.characters!=='object'||Array.isArray(data.characters)||
+    !data.sources||!Object.hasOwn(data.sources,'S1')||
     !Array.isArray(data.shots)||!data.shots.length)throw Error();
- const src=data.sources.S1;
- if(!exact(src,['origin','rights','evidence'])||!line(src.origin)||!src.origin.trim()||
-    !line(src.evidence)||!['pending','licensed','original'].includes(src.rights))throw Error();
+ for(const [id,src] of Object.entries(data.sources)){
+  if(!/^S[1-9][0-9]*$/.test(id)||!exact(src,['origin','rights','evidence'])||
+     !line(src.origin)||!src.origin.trim()||!line(src.evidence)||
+     !['pending','licensed','original'].includes(src.rights))throw Error();
+ }
+ for(const [id,p] of Object.entries(data.characters)){
+  if(!/^C[1-9][0-9]*$/.test(id)||!exact(p,['name','appearance','sources'])||
+     !line(p.name)||!p.name.trim()||!line(p.appearance)||!p.appearance.trim()||
+     !validRefs(p.sources,data.sources)||!p.sources.length)throw Error();
+ }
  const ids=new Set();
  let total=0;
  for(const shot of data.shots){
@@ -213,14 +288,13 @@ function parseBoard(text){
      typeof shot.id!=='string'||!/^A[1-9][0-9]*$/.test(shot.id)||ids.has(shot.id)||
      !Number.isSafeInteger(shot.duration_ms)||shot.duration_ms<=0||
      typeof shot.visual!=='string'||!shot.visual.trim()||typeof shot.script!=='string'||
-     !Array.isArray(shot.cast)||shot.cast.length||!Array.isArray(shot.sources)||
-     shot.sources.length!==1||shot.sources[0]!=='S1')throw Error();
+     !validRefs(shot.cast,data.characters)||!validRefs(shot.sources,data.sources)||!shot.sources.length)throw Error();
   ids.add(shot.id);
   total+=shot.duration_ms;
  }
  // JSON.parse keeps only the last duplicate. Count keys outside string values.
  const keyCount=text.replace(/"(?:[^"\\]|\\.)*"/g,'').split(':').length-1;
- const expectedKeys=Object.keys(data).length+1+Object.keys(src).length+Object.keys(data.shots[0]).length*data.shots.length;
+ const expectedKeys=4+4*(Object.keys(data.sources).length+Object.keys(data.characters).length)+6*data.shots.length;
  if(keyCount!==expectedKeys||!Number.isSafeInteger(total))throw Error();
  return data;
 }
@@ -236,10 +310,10 @@ $('storyFile').onchange=async function(){
   if(token!==boardRead)return;
   data=parseBoard(raw);
  }catch{
-  if(token===boardRead)boardRender('화면 07에서 저장한 공통 출처 콘티인지 확인하세요.');
+  if(token===boardRead)boardRender('화면 07에서 저장한 콘티인지 확인하세요.');
   return;
  }
- const occupied=shots.length||shotDirty||$('storyTitle').value||$('storyOrigin').value||
+ const occupied=refDirty||Object.keys(people).length||Object.keys(extras).length||shots.length||shotDirty||$('storyTitle').value||$('storyOrigin').value||
   $('storyEvidence').value||$('storyRights').value!=='pending';
  if(occupied&&!confirm('현재 콘티와 저장하지 않은 입력을 선택한 파일로 교체할까요?'))return;
  const src=data.sources.S1;
@@ -247,6 +321,9 @@ $('storyFile').onchange=async function(){
  $('storyOrigin').value=src.origin;
  $('storyRights').value=src.rights;
  $('storyEvidence').value=src.evidence;
+ people=data.characters;
+ extras={...data.sources};delete extras.S1;
+ refReset();
  shots.length=0;
  for(const shot of data.shots)shots.push(shot);
  selectShot(-1);
@@ -263,16 +340,22 @@ function boardRender(message=''){
  $('shotApply').textContent=editing<0?'장면 추가':'수정 적용';
  $('shotUp').disabled=shotDirty||editing<=0;
  $('shotDown').disabled=shotDirty||editing<0||editing===shots.length-1;
+ const pending=new Set(Object.keys(extras).filter(k=>extras[k].rights==='pending'||!extras[k].evidence.trim()));
+ if($('storyRights').value==='pending'||!$('storyEvidence').value.trim())pending.add('S1');
+ const affected=new Set(Object.keys(people).filter(k=>people[k].sources.some(id=>pending.has(id))));
+ $('refList').textContent=[...Object.entries(extras).map(([id,s])=>id+' · '+s.origin),
+  ...Object.entries(people).map(([id,p])=>id+' · '+p.name+' · '+p.appearance+' · '+p.sources.join(', '))].join('\n');
  let end=0;
  $('shotList').textContent=shots.map((s,i)=>{
   const start=end;
   end+=s.duration_ms;
   return (i+1)+' · '+s.id+'　'+(start/1000).toFixed(3)+'–'+(end/1000).toFixed(3)+'초\n'+
-   s.visual+(s.script?'\n“'+s.script+'”':'');
+   (s.sources.some(k=>pending.has(k))||s.cast.some(k=>affected.has(k))?'[근거 확인 필요] ':'')+
+   (s.cast.length?s.cast.join(', ')+' · ':'')+s.visual+(s.script?'\n“'+s.script+'”':'');
  }).join('\n\n');
- const pending=$('storyRights').value==='pending'||!$('storyEvidence').value.trim();
+
  $('boardInfo').textContent=[message,shots.length+'컷 · '+(end/1000).toFixed(3)+'초',
-  pending?'사용 근거 확인 필요':'사용 근거 입력됨'].filter(Boolean).join('　');
+  pending.size?'사용 근거 확인 필요':'사용 근거 입력됨'].filter(Boolean).join('　');
 }
 function selectShot(i){
  editing=i;shotDirty=false;
@@ -280,11 +363,13 @@ function selectShot(i){
  $('shotMs').value=String(shot?.duration_ms??5000);
  $('shotVisual').value=shot?.visual??'';
  $('shotScript').value=shot?.script??'';
+ $('shotCast').value=shot?.cast.join(', ')??'';
+ $('shotRefs').value=shot?.sources.join(', ')??'S1';
  boardRender();
 }
 $('shotPick').onchange=()=>selectShot($('shotPick').value===''?-1:Number($('shotPick').value));
 $('shotCancel').onclick=()=>selectShot(-1);
-for(const id of ['shotMs','shotVisual','shotScript'])$(id).oninput=()=>{
+for(const id of ['shotMs','shotVisual','shotScript','shotCast','shotRefs'])$(id).oninput=()=>{
  if(!shotDirty){shotDirty=true;boardRender('추가 또는 수정 적용 후 저장하세요.')}
 };
 for(const id of ['storyRights','storyEvidence'])$(id).oninput=()=>boardRender();
@@ -294,11 +379,14 @@ $('shotApply').onclick=()=>{
  if(!visual||!Number.isSafeInteger(duration_ms)||duration_ms<=0||!Number.isSafeInteger(total)){
   boardRender('화면 설명과 양의 정수 길이를 입력하세요.');return;
  }
+ const cast=refIds($('shotCast').value),sources=refIds($('shotRefs').value||'S1');
+ if(!validRefs(cast,people)||!validRefs(sources,{S1:true,...extras})||!sources.length)
+  return boardRender('장면의 인물과 출처 ID를 확인하세요.');
  let nextId=shots.length+1;
  const used=new Set(shots.map(s=>s.id));
  while(used.has('A'+nextId))nextId++;
  const shot={id:shots[editing]?.id??'A'+nextId,duration_ms,visual,
-  script:$('shotScript').value,cast:[],sources:['S1']};
+  script:$('shotScript').value,cast,sources};
  shots[editing<0?shots.length:editing]=shot;
  selectShot(-1);
 };
@@ -312,10 +400,11 @@ $('shotUp').onclick=()=>moveShot(-1);
 $('shotDown').onclick=()=>moveShot(1);
 $('storySave').onclick=()=>{
  const title=$('storyTitle').value.trim(),origin=$('storyOrigin').value.trim();
+ if(refDirty){boardRender('자료를 적용하거나 입력을 초기화하세요.');return}
  if(shotDirty){boardRender('입력 중인 장면을 적용하거나 취소하세요.');return}
  if(!title||!origin||!shots.length){boardRender('작품명, 출처, 장면을 확인하세요.');return}
  const source={origin,rights:$('storyRights').value,evidence:$('storyEvidence').value.trim()};
- const project={title,sources:{S1:source},characters:{},shots};
+ const project={title,sources:{S1:source,...extras},characters:people,shots};
  const blob=new Blob([JSON.stringify(project,null,2)],{type:'application/json'});
  if(blob.size>boardLimit){boardRender('4 MiB를 초과해 이 화면에서 다시 열 수 없습니다. 저장은 진행합니다.')}
  const a=document.createElement('a');
