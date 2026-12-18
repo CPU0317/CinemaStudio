@@ -142,10 +142,17 @@ def validate_job_id(job):
 def local_job(job):
     """Read a snapshot only. Missing history never authorizes another submission."""
     validate_job_id(job)
+    active = local_queue()
+    if job in active:
+        return active[job]
+    return job_history(job)
+
+
+def local_queue():
     queue = _local_json("/queue")
     if not isinstance(queue, dict):
         raise ValueError("Invalid queue")
-    matches = []
+    matches = {}
     for state in ("running", "pending"):
         rows = queue.get("queue_" + state)
         if not isinstance(rows, list):
@@ -153,13 +160,14 @@ def local_job(job):
         for row in rows:
             if not isinstance(row, list) or len(row) < 2 or not isinstance(row[1], str):
                 raise ValueError("Invalid queue row")
-            if row[1] == job:
-                matches.append(state)
-    if len(matches) > 1:
-        raise ValueError("Ambiguous queue")
-    if matches:
-        return matches[0]
+            if row[1] in matches:
+                raise ValueError("Ambiguous queue")
+            matches[row[1]] = state
+    return matches
 
+
+def job_history(job):
+    validate_job_id(job)
     data = _local_json("/history/" + job)
     if data == {}:
         return "unknown"
