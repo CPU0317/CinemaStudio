@@ -36,7 +36,7 @@ def validate_snapshot(jobs, size, paused):
         raise ValueError("multiple active jobs")
 
 
-def update(project, images, action, token=None, folder=Path("output")):
+def update(project, images, action, token=None, folder=Path(__file__).resolve().parent / "output"):
     """Recheck inputs, then serialize state changes for this project revision."""
     report = preview(project, images)
     ready = {s["id"] for s in report["queue"]}

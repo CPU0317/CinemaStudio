@@ -1,3 +1,7 @@
+import json
+import shutil
+import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import tempfile
@@ -22,6 +26,24 @@ class QueueTest(unittest.TestCase):
 
     def act(self, action, token=None):
         return update(self.doc, {}, action, token, self.folder)
+
+    def copy_cli(self):
+        root = Path(__file__).resolve().parents[1]
+        for name in ("render_queue.py", "preflight.py", "storyboard.py"):
+            shutil.copy(root / name, self.folder)
+        return str(self.folder / "render_queue.py")
+
+    def test_cli_shares_queue_across_working_directories(self):
+        story = self.folder / "story.json"
+        story.write_text(json.dumps(self.doc), encoding="utf-8")
+        cmd = [sys.executable, self.copy_cli(), "claim", "--file", str(story)]
+        other = self.folder / "other"
+        other.mkdir()
+        first = subprocess.run(cmd, cwd=self.folder, timeout=15, capture_output=True, check=True)
+        self.assertTrue(json.loads(first.stdout)["claimed"])
+        second = subprocess.run(cmd, cwd=other, timeout=15, capture_output=True)
+        self.assertEqual(second.returncode, 1)
+        self.assertFalse((other / "output").exists())
 
     def test_recovery_keeps_completed_and_invalidates_lease(self):
         one = self.act("claim")["claimed"]
@@ -95,15 +117,12 @@ class QueueTest(unittest.TestCase):
             self.act("claim")
 
     def test_restart_in_another_process(self):
-        import json
-        import subprocess
-        import sys
-        import render_queue
+        cli = self.copy_cli()
         path = self.folder / "board.json"
         path.write_text(json.dumps(self.doc), encoding="utf-8")
 
         def run(*args):
-            cmd = [sys.executable, render_queue.__file__, "--file", str(path), *args]
+            cmd = [sys.executable, cli, "--file", str(path), *args]
             return json.loads(subprocess.check_output(cmd, cwd=self.folder, timeout=15))
 
         token = run("claim")["claimed"]
