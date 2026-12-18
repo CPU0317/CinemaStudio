@@ -69,4 +69,39 @@ async function checkSummary(){
  assert(view.textContent.includes('832×480'))
  assert.deepEqual(estimate(),initial)
 }
-checkSummary().then(()=>console.log('PASS')).catch(err=>{console.error(err);process.exitCode=1})
+
+function checkCuts(){
+ const add=(scene,result,time=1000)=>{
+  set('cutScene',scene);set('cutResult',result);set('cutTime',time)
+  set('cutVRAM',9000);set('cutRAM',17500);els.cutAdd.onclick()
+ }
+ const exportLog=()=>{els.cutSave.onclick();return JSON.parse(saved.at(-1))}
+ set('cutSource','manual')
+ for(const bad of [0,-1,1.5,'',Number.MAX_SAFE_INTEGER+1]){
+  add('forest','kept',bad);assert(els.cutSave.disabled)
+ }
+ add('forest','failed');assert(els.cutSource.disabled)
+ assert.equal(exportLog().scenes.forest[0].consistency,null)
+ els.cutUndo.onclick();assert(!els.cutSource.disabled);assert(els.cutSave.disabled)
+ set('cutSource','simulation')
+ add('forest','failed',2000);add('forest','mismatch');add('lake','rejected')
+ const partial=exportLog()
+ assert.equal(partial.scenes.forest[1].consistency,false)
+ assert.equal(partial.scenes.forest[1].outcome,'rejected')
+ assert.equal(partial.scenes.lake[0].consistency,true)
+ assert(els.cutInfo.textContent.includes('채택 대기'))
+ for(const scene of ['harbor','forest','portrait','lake','ripples','dawn'])add(scene,'kept')
+ assert(els.cutInfo.textContent.includes('66.7%'))
+ assert(els.cutInfo.textContent.includes('1.667초'))
+ assert.equal(els.cutTime.value,'')
+ const log=exportLog()
+ assert.equal(log.source,'simulation')
+ assert.equal(Object.keys(log.scenes).length,6)
+ assert.equal(log.scenes.forest.length,3)
+ assert.equal(log.scenes.dawn[0].peak_ram_mib,17500)
+ els.cutUndo.onclick();assert(els.cutInfo.textContent.includes('채택 대기 · 새벽'))
+ return log
+}
+const cutFixture=checkCuts()
+checkSummary().then(()=>console.log(process.argv.includes('--cuts-json')?JSON.stringify(cutFixture):'PASS'))
+ .catch(err=>{console.error(err);process.exitCode=1})
