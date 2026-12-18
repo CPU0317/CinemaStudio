@@ -45,3 +45,13 @@ Node 검사 및 Python 23개 테스트 통과. 합성 데이터로 재시도 비
 화면을 닫기 전에 JSON을 저장한다. 저장한 파일은 `python six_cuts.py --file "파일 경로"`로 집계한다. 현재 화면은 신규 입력과 내보내기를 지원한다. 이전 파일을 이어서 편집하는 기능은 아직 없다.
 
 Node 검사와 Python 24개 테스트 통과. 모의 화면에서 저장한 JSON을 Python으로 읽고 실패·불일치와 재시도 포함 평균을 대조했다. Chromium 실행 파일 부재로 Playwright 화면 검사는 보류했다. Windows 11 실측과 기준 영상 검수는 남아 있다. 다음은 M2 대본·등장인물·출처와 콘티 연결이다.
+
+## M2 대본과 콘티 초안
+`python storyboard.py --init`으로 로컬 전용 `output/story.json`을 만든다. 기존 파일은 덮어쓰지 않는다. 다른 프로젝트에는 초기화와 조회 시 모두 `--file output/episode2.json`처럼 별도 경로를 지정한다.
+
+- title에 작품명을 적는다. sources의 각 자료에 origin(출처), rights(직접 창작 original, 허가 licensed, 미확인 pending), evidence(원고나 허가 근거)를 기록한다.
+- characters에 인물별 name, appearance(일관성을 유지할 외형), sources(자료 ID 목록)를 작성한다. 등장인물이 없으면 빈 객체를 사용한다.
+- shots에 순서대로 고유 id, duration_ms(양의 정수), visual(화면 설명), script(대사 또는 내레이션), cast(인물 ID 목록), sources(최소 한 개의 자료 ID)를 입력한다. 무대사는 빈 문자열, 무인 장면은 빈 배열을 쓴다.
+- `python storyboard.py`로 시작·종료 시각과 장면별 미확인 자료를 본다. 종료 코드 1은 입력 오류, 2는 인물이나 장면에 연결한 자료의 권한 또는 근거 미확인이다. 0은 입력된 기록상 누락이 없다는 의미다. 실제 이용 허가나 영상 품질을 인증하지 않는다.
+
+Node 검사와 Python 29개 테스트 통과. 합성 대본 120컷의 10분 시간 합계, 인물 출처 전파, 잘못된 참조, 중복 키, 파일 보존을 검증했다. 실제 영상 생성·Windows 실측·품질 검수는 남아 있다. 다음은 콘티 편집 화면과 인물별 기준 이미지 연결이다.
