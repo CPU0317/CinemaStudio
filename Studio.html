@@ -58,6 +58,9 @@
 <article id="cuts">
 <h2>06　6컷 생성 기록</h2>
 <p>같은 설정으로 생성한 시도를 한 번씩 기록하세요. 실패와 재시도도 포함합니다. 새로고침 전에 JSON을 저장하세요.</p>
+<label>저장한 6컷 기록 이어 쓰기 (JSON, 최대 4 MiB)<input id="cutFile" type="file" accept=".json"></label>
+<small>장면별 시도 순서를 복원합니다. 불러온 뒤 새로 추가한 시도만 취소할 수 있습니다.</small>
+<p id="cutFileInfo" role="status"></p>
 <div class="grid">
 <label>기록 구분<select id="cutSource" autocomplete="off"><option value="simulation">모의 기록</option><option value="manual">실측값 수기 입력</option></select></label>
 <label>장면<select id="cutScene">
@@ -317,7 +320,67 @@ $('jobFile').onchange=async function(){
 };
 const cutNames={harbor:'항구',forest:'숲',portrait:'인물',lake:'호수',ripples:'물결',dawn:'새벽'};
 const cutEntries=[],cutFields=['cutTime','cutVRAM','cutRAM'];
-let cutSource=null;
+const cutLimit=4*1024*1024;
+let cutSource=null,cutBase=0,cutRead=0;
+function parseCutLog(raw){
+ const data=JSON.parse(raw),names=Object.keys(cutNames),entries=[];
+ const exact=(obj,keys)=>obj&&typeof obj==='object'&&!Array.isArray(obj)&&
+  Object.keys(obj).length===keys.length&&keys.every(k=>Object.hasOwn(obj,k));
+ if(!exact(data,['source','scenes'])||!['manual','simulation'].includes(data.source)||
+    !exact(data.scenes,names))throw Error();
+ const fields=['elapsed_ms','peak_vram_mib','peak_ram_mib','outcome','consistency'];
+ let size=0,total=0;
+ for(const scene of names){
+  if(!Array.isArray(data.scenes[scene]))throw Error();
+  for(const item of data.scenes[scene]){
+   if(!exact(item,fields))throw Error();
+   size++;
+   if(fields.every(k=>item[k]===null))continue;
+   if(!fields.slice(0,3).every(k=>Number.isSafeInteger(item[k])&&item[k]>0))throw Error();
+   total+=item.elapsed_ms;
+   const {outcome,consistency}=item;
+   if(!Number.isSafeInteger(total)||!['failed','kept','rejected'].includes(outcome)||
+      (outcome==='failed'?consistency!==null:typeof consistency!=='boolean')||
+      (outcome==='kept'&&!consistency))throw Error();
+   entries.push({scene,item});
+  }
+ }
+ const keys=raw.replace(/"(?:[^"\\]|\\.)*"/g,'').split(':').length-1;
+ if(keys!==2+names.length+size*fields.length||!entries.length)throw Error();
+ return {source:data.source,entries};
+}
+$('cutFile').onchange=async function(){
+ const token=++cutRead,file=this.files[0],info=$('cutFileInfo');
+ this.value='';
+ if(!file)return;
+ let log;
+ try{
+  if(file.size>cutLimit)throw Error();
+  const raw=await file.text();
+  if(token!==cutRead)return;
+  log=parseCutLog(raw);
+ }catch{
+  if(token===cutRead)info.textContent='불러오지 못했습니다. 파일 크기와 6컷 시도 기록을 확인하세요.';
+  return;
+ }
+ const occupied=cutEntries.length||memoryReport||memoryApplied||$('cutResult').value||
+  cutFields.some(k=>$(k).value||$(k).validity.badInput);
+ const label=log.source==='simulation'?'모의':'수기';
+ if(occupied&&!confirm('현재 기록과 입력 중인 내용을 '+label+' 기록 '+log.entries.length+'건으로 교체할까요?'))return;
+ memoryRead++;
+ memoryReport=null;
+ $('memoryInfo').textContent='';
+ cutEntries.length=0;
+ for(const entry of log.entries)cutEntries.push(entry);
+ cutBase=cutEntries.length;
+ cutSource=$('cutSource').value=log.source;
+ for(const id of [...cutFields,'cutResult'])$(id).value='';
+ lockMemory(false);
+ renderCuts();
+ info.textContent=label+' 기록 '+cutBase+'건을 장면별로 불러왔습니다.';
+};
+$('cuts').oninput=event=>{if(event.target!==$('cutFile'))cutRead++};
+$('cuts').onclick=event=>{if(event.target.tagName==='BUTTON')cutRead++};
 const memoryStates=new Map(Object.entries({succeeded:'실행 성공',failed:'실행 실패',unknown:'이력 미확인',
  unavailable:'조회 오류',stopped:'관측 중단',timeout:'시간 초과'}));
 let memoryRead=0,memoryReport=null,memoryApplied=false;
@@ -346,7 +409,7 @@ function lockMemory(locked){
  memoryApplied=locked;
  $('memoryFile').disabled=$('cutScene').disabled=locked;
  $('cutSource').disabled=locked||cutEntries.length>0;
- $('cutUndo').disabled=locked||!cutEntries.length;
+ $('cutUndo').disabled=locked||cutEntries.length<=cutBase;
  $('cutVRAM').readOnly=$('cutRAM').readOnly=locked;
  $('memoryApply').disabled=locked||!memoryReady(memoryReport);
  $('memoryClear').disabled=!locked;
@@ -401,7 +464,8 @@ function renderCuts(){
  const missing=Object.keys(cutNames).filter(k=>!kept.some(e=>e.scene===k));
  const ms=cutEntries.reduce((sum,e)=>sum+e.item.elapsed_ms,0);
  $('cutSource').disabled=n>0;
- $('cutUndo').disabled=$('cutSave').disabled=!n;
+ $('cutUndo').disabled=n<=cutBase;
+ $('cutSave').disabled=!n;
  const progress=missing.length?'채택 대기 · '+missing.map(k=>cutNames[k]).join(', '):
   '재시도 포함 컷당 '+(ms/kept.length/1000).toFixed(3)+'초';
  $('cutInfo').textContent=n?[(cutSource==='manual'?'수기':'모의'),n+'회 시도',
@@ -421,11 +485,18 @@ $('cutAdd').onclick=()=>{
     !['kept','rejected','mismatch','failed'].includes(result)){
   $('cutInfo').textContent='시간과 메모리에 양의 정수를 입력하고 결과를 선택하세요.';return;
  }
+ if(!Number.isSafeInteger(cutEntries.reduce((sum,e)=>sum+e.item.elapsed_ms,values[0]))){
+  $('cutInfo').textContent='누적 시간이 정확히 표시할 수 있는 범위를 넘습니다.';return;
+ }
  if(!cutEntries.length)cutSource=$('cutSource').value;
  const [elapsed_ms,peak_vram_mib,peak_ram_mib]=values;
- cutEntries.push({scene,item:{elapsed_ms,peak_vram_mib,peak_ram_mib,
+ const entry={scene,item:{elapsed_ms,peak_vram_mib,peak_ram_mib,
   outcome:result==='mismatch'?'rejected':result,
-  consistency:result==='failed'?null:result!=='mismatch'}});
+  consistency:result==='failed'?null:result!=='mismatch'}};
+ if(cutJSON([...cutEntries,entry],false).length>cutLimit){
+  $('cutInfo').textContent='기록이 4 MiB를 초과합니다. 현재 기록을 저장하고 새 기록을 시작하세요.';return;
+ }
+ cutEntries.push(entry);
  memoryRead++;
  memoryReport=null;
  $('memoryInfo').textContent='';
@@ -433,13 +504,20 @@ $('cutAdd').onclick=()=>{
  for(const id of [...cutFields,'cutResult'])$(id).value='';
  renderCuts();
 };
-$('cutUndo').onclick=()=>{cutEntries.pop();renderCuts()};
+$('cutUndo').onclick=()=>{if(!memoryApplied&&cutEntries.length>cutBase){cutEntries.pop();renderCuts()}};
+function cutJSON(entries,indent=true){
+ const scenes=Object.fromEntries(Object.keys(cutNames).map(k=>[k,[]]));
+ for(const {scene,item} of entries)scenes[scene].push(item);
+ // Only fixed ASCII names, numbers and flags are exported.
+ const log={source:cutSource,scenes};
+ if(!indent)return JSON.stringify(log);
+ const pretty=JSON.stringify(log,null,2);
+ return pretty.length<=cutLimit?pretty:JSON.stringify(log);
+}
 $('cutSave').onclick=()=>{
  if(!cutEntries.length)return;
- const scenes=Object.fromEntries(Object.keys(cutNames).map(k=>[k,[]]));
- for(const {scene,item} of cutEntries)scenes[scene].push(item);
  const a=document.createElement('a');
- a.href=URL.createObjectURL(new Blob([JSON.stringify({source:cutSource,scenes},null,2)],{type:'application/json'}));
+ a.href=URL.createObjectURL(new Blob([cutJSON(cutEntries)],{type:'application/json'}));
  a.download='six-cuts-'+cutSource+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 };
 renderCuts();

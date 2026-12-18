@@ -360,7 +360,54 @@ async function checkMemory(){
  assert(els.cutUndo.disabled)
  els.memoryClear.onclick()
 }
-Promise.all([checkSummary(),checkReopen(),checkJobs()]).then(checkRevision).then(checkMemory).then(()=>console.log(
+let resumedFixture
+async function checkResume(){
+ const file=els.cutFile
+ const choose=(text,size=512)=>{file.files=[{size,text}];return file.onchange()}
+ const load=obj=>choose(async()=>JSON.stringify(obj))
+ const exported=()=>{els.cutSave.onclick();return JSON.parse(saved.at(-1))}
+ const baseline=exported()
+ replaceBoard=false
+ set('cutTime',1234)
+ await load(cutFixture)
+ assert.deepEqual(exported(),baseline)
+ assert.equal(els.cutTime.value,'1234')
+ replaceBoard=true
+ const badScene=forest=>({...cutFixture,scenes:{...cutFixture.scenes,forest}})
+ const failed=cutFixture.scenes.forest[0]
+ for(const bad of [{...cutFixture,source:'other'},badScene({}),badScene([{...failed,consistency:false}]),
+   badScene([{...failed,outcome:'kept',consistency:false}]),badScene([{...failed,elapsed_ms:0}]),
+   badScene([{...failed,peak_ram_mib:true}]),badScene([{...failed,elapsed_ms:Number.MAX_SAFE_INTEGER}])]){
+  await load(bad)
+  assert.deepEqual(exported(),baseline)
+ }
+ await choose(async()=>'{"source":"manual",'+JSON.stringify(cutFixture).slice(1))
+ await choose(async()=>JSON.stringify(cutFixture),4194305)
+ assert.deepEqual(exported(),baseline)
+ let release
+ const slow=choose(()=>new Promise(r=>{release=r}))
+ els.cuts.oninput({target:els.cutTime})
+ release(JSON.stringify(cutFixture));await slow
+ assert.deepEqual(exported(),baseline)
+ const older=choose(()=>new Promise(r=>{release=r}))
+ await load(cutFixture);release(JSON.stringify(baseline));await older
+ assert.deepEqual(exported(),cutFixture)
+ assert.equal(els.cutTime.value,'')
+ assert(els.cutSource.disabled&&els.cutUndo.disabled&&!els.cutSave.disabled)
+ els.cutUndo.onclick();assert.deepEqual(exported(),cutFixture)
+ set('cutScene','forest');set('cutTime',2222);set('cutResult','rejected')
+ set('cutVRAM',8700);set('cutRAM',16000);els.cutAdd.onclick()
+ resumedFixture=exported()
+ assert.equal(resumedFixture.scenes.forest.length,4)
+ assert(!els.cutUndo.disabled)
+ els.cutUndo.onclick();assert.deepEqual(exported(),cutFixture)
+ assert(els.cutUndo.disabled)
+ await load({...cutFixture,source:'manual'})
+ assert.equal(els.cutSource.value,'manual')
+ assert.equal(exported().source,'manual')
+}
+Promise.all([checkSummary(),checkReopen(),checkJobs()]).then(checkRevision).then(checkMemory).then(checkResume).then(()=>console.log(
+ process.argv.includes('--resumed-json')?JSON.stringify(resumedFixture):
  process.argv.includes('--memory-json')?JSON.stringify(memoryFixture):
  process.argv.includes('--revision-json')?JSON.stringify(revisionFixture):process.argv.includes('--cuts-json')?JSON.stringify(cutFixture):
  process.argv.includes('--board-json')?JSON.stringify(boardFixture):process.argv.includes('--cast-json')?JSON.stringify(castFixture):'PASS'))
