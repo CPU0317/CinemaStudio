@@ -128,6 +128,7 @@
 <label>작업 현황 파일 (JSON, 최대 4 MiB)<input id="jobFile" type="file" accept=".json"></label>
 <div id="jobStats" role="status"></div>
 <div id="jobPanel" hidden>
+<p id="jobRevision" role="status"></p>
 <section><label>표시 범위　<select id="jobFilter">
 <option value="all">전체 기록</option><option value="review">재확인 필요</option>
 <option value="active">대기 및 실행 중</option><option value="succeeded">실행 성공</option>
@@ -225,7 +226,39 @@ function jobRecords({shots,unregistered,attempts,counts}){
     [...totals].some(([key,n])=>counts[key]!==n))throw Error();
  return rows;
 }
-let jobSelection=0,jobData=[];
+let jobSelection=0,jobData=[],jobRevision=null,comparison=0;
+function editorProject(){
+ const title=$('storyTitle').value.trim(),origin=$('storyOrigin').value.trim();
+ const source={origin,rights:$('storyRights').value,evidence:$('storyEvidence').value.trim()};
+ return {title,sources:{S1:source,...extras},characters:people,shots};
+}
+async function revisionOf(project){
+ // Editor keys are ASCII. Match Python sort_keys=True, ensure_ascii=True.
+ const json=JSON.stringify(project,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)
+  ?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
+ const ascii=json.replace(/[\x7f-\uffff]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));
+ const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(ascii));
+ return Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('');
+}
+async function compareBoard(){
+ const token=++comparison,view=$('jobRevision');
+ view.style.color='#ffce91';
+ if(!jobRevision){view.textContent='버전 정보 없음 · check-all로 다시 조회하세요.';return}
+ if(refDirty||shotDirty){view.textContent='비교 보류 · 입력 중인 내용을 적용하거나 취소하세요.';return}
+ if(!shots.length){view.textContent='비교 대기 · 07에서 콘티를 열어 주세요.';return}
+ view.textContent='콘티 버전 확인 중…';
+ try{
+  const digest=await revisionOf(editorProject());
+  if(token!==comparison)return;
+  const ids=new Set(jobData.map(row=>row.shot));
+  if(digest===jobRevision&&ids.size===shots.length&&shots.every(shot=>ids.has(shot.id))){
+   view.textContent='07 콘티와 버전 일치 · 작업 상태는 파일 조회 시점 기준입니다.';
+   view.style.color='#64d5bb';
+  }else view.textContent='07 콘티와 불일치 · 아래 기록은 현재 콘티에 적용하지 마세요.';
+ }catch{
+  if(token===comparison)view.textContent='콘티 버전을 확인할 수 없습니다.';
+ }
+}
 function showJobs(){
  const filter=$('jobFilter').value,body=$('jobRows');
  body.replaceChildren();
@@ -249,7 +282,7 @@ $('jobFilter').onchange=showJobs;
 $('jobFile').onchange=async function(){
  const version=++jobSelection,file=this.files[0],stats=$('jobStats');
  this.value='';
- jobData=[];
+ jobData=[];jobRevision=null;comparison++;
  $('jobPanel').hidden=true;
  $('jobRows').replaceChildren();
  stats.textContent=file?'파일 확인 중…':'';
@@ -260,13 +293,16 @@ $('jobFile').onchange=async function(){
   if(version!==jobSelection)return;
   const encoding=bytes[0]===255&&bytes[1]===254?'utf-16le':'utf-8';
   const report=JSON.parse(new TextDecoder(encoding,{fatal:true}).decode(bytes));
+  if(Object.hasOwn(report,'revision')&&(typeof report.revision!=='string'||!/^[0-9a-f]{64}$/.test(report.revision)))throw Error();
   jobData=jobRecords(report);
+  jobRevision=report.revision||null;
   const details=[...jobLabels].filter(([k])=>report.counts[k]).map(([k,v])=>v+' '+report.counts[k]+'건');
   stats.textContent=['전체 '+report.shots+'장면','미등록 '+report.unregistered.length+'장면',
     '등록 시도 '+report.attempts.length+'건',...details].join(' · ');
   $('jobFilter').value='all';
   showJobs();
   $('jobPanel').hidden=false;
+  await compareBoard();
  }catch{
   if(version===jobSelection)stats.textContent='check-all 결과와 파일 크기를 확인하세요. 최대 4 MiB, 10,000행까지 표시합니다.';
  }
@@ -498,10 +534,11 @@ $('storyFile').onchange=async function(){
  for(const shot of data.shots)shots.push(shot);
  selectShot(-1);
 };
-$('board').oninput=event=>{if(event.target!==$('storyFile'))boardRead++};
+$('board').oninput=event=>{if(event.target!==$('storyFile')){boardRead++;if(jobRevision)return compareBoard()}};
 $('board').onclick=event=>{if(event.target.tagName==='BUTTON')boardRead++};
 let editing=-1,shotDirty=false;
 function boardRender(message=''){
+ if(jobRevision)compareBoard();
  const pick=$('shotPick');
  pick.innerHTML='<option value="">새 장면</option>'+shots.map((s,i)=>
   '<option value="'+i+'">'+(i+1)+'번 · '+s.id+'</option>').join('');
@@ -574,8 +611,7 @@ $('storySave').onclick=()=>{
  if(refDirty){boardRender('자료를 적용하거나 입력을 초기화하세요.');return}
  if(shotDirty){boardRender('입력 중인 장면을 적용하거나 취소하세요.');return}
  if(!title||!origin||!shots.length){boardRender('작품명, 출처, 장면을 확인하세요.');return}
- const source={origin,rights:$('storyRights').value,evidence:$('storyEvidence').value.trim()};
- const project={title,sources:{S1:source,...extras},characters:people,shots};
+ const project=editorProject();
  const blob=new Blob([JSON.stringify(project,null,2)],{type:'application/json'});
  if(blob.size>boardLimit){boardRender('4 MiB를 초과해 이 화면에서 다시 열 수 없습니다. 저장은 진행합니다.')}
  const a=document.createElement('a');

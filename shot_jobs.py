@@ -67,7 +67,7 @@ def check_all(project, folder=OUTPUT):
                 except errors:
                     state = "unavailable"
             rows.append(dict(shot=shot, attempt=number, state=state))
-    return dict(shots=len(shots), unregistered=missing, attempts=rows,
+    return dict(revision=revision, shots=len(shots), unregistered=missing, attempts=rows,
                 counts=dict(Counter(row["state"] for row in rows)))
 
 
