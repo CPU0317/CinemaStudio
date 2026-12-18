@@ -73,7 +73,14 @@ async function checkSummary(){
  assert.deepEqual(estimate(),initial)
 }
 
+function cutRow(name){
+ const rows=els.cutRows.innerHTML.split('<tr>').slice(1)
+ assert.equal(rows.length,6)
+ const row=rows.find(r=>r.startsWith('<th scope="row">'+name+'</th>'))
+ return Array.from(row.matchAll(/<td>(.*?)<\/td>/g),m=>m[1])
+}
 function checkCuts(){
+ assert.deepEqual(cutRow('숲'),['0','0','—','0','0','—','—','—'])
  const add=(scene,result,time=1000)=>{
   set('cutScene',scene);set('cutResult',result);set('cutTime',time)
   set('cutVRAM',9000);set('cutRAM',17500);els.cutAdd.onclick()
@@ -88,6 +95,8 @@ function checkCuts(){
  els.cutUndo.onclick();assert(!els.cutSource.disabled);assert(els.cutSave.disabled)
  set('cutSource','simulation')
  add('forest','failed',2000);add('forest','mismatch');add('lake','rejected')
+ assert.deepEqual(cutRow('숲'),['2','0','0.0%','1','1','3000','9000','17500'])
+ assert.deepEqual(cutRow('호수'),['1','0','0.0%','0','0','1000','9000','17500'])
  const partial=exportLog()
  assert.equal(partial.scenes.forest[1].consistency,false)
  assert.equal(partial.scenes.forest[1].outcome,'rejected')
@@ -397,14 +406,23 @@ async function checkResume(){
  els.cutUndo.onclick();assert.deepEqual(exported(),cutFixture)
  set('cutScene','forest');set('cutTime',2222);set('cutResult','rejected')
  set('cutVRAM',8700);set('cutRAM',16000);els.cutAdd.onclick()
+ assert.deepEqual(cutRow('숲'),['4','1','25.0%','1','1','6222','9000','17500'])
  resumedFixture=exported()
  assert.equal(resumedFixture.scenes.forest.length,4)
  assert(!els.cutUndo.disabled)
  els.cutUndo.onclick();assert.deepEqual(exported(),cutFixture)
  assert(els.cutUndo.disabled)
+ assert.deepEqual(cutRow('숲'),['3','1','33.3%','1','1','4000','9000','17500'])
+ assert(els.cutCaption.textContent.includes('모의'))
  await load({...cutFixture,source:'manual'})
+ assert(els.cutCaption.textContent.includes('수기'))
  assert.equal(els.cutSource.value,'manual')
  assert.equal(exported().source,'manual')
+ const splitPeaks=JSON.parse(JSON.stringify(cutFixture))
+ splitPeaks.scenes.forest[0].peak_vram_mib=11000
+ splitPeaks.scenes.forest[1].peak_ram_mib=19999
+ await load(splitPeaks)
+ assert.deepEqual(cutRow('숲'),['3','1','33.3%','1','1','4000','11000','19999'])
 }
 Promise.all([checkSummary(),checkReopen(),checkJobs()]).then(checkRevision).then(checkMemory).then(checkResume).then(()=>console.log(
  process.argv.includes('--resumed-json')?JSON.stringify(resumedFixture):
