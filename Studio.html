@@ -68,6 +68,7 @@
 </article>
 <article id="board">
 <h2>07　콘티 초안</h2>
+<label>이 화면에서 저장한 콘티 불러오기 (JSON, 최대 4 MiB)<input id="storyFile" type="file" accept=".json"></label>
 <p>공통 출처 하나를 쓰는 작품용입니다. 장면별로 연출과 대사를 입력하고 추가하세요. 새로고침 전에 저장하세요.</p>
 <div class="grid">
 <label>작품명<input id="storyTitle"></label><label>공통 출처<input id="storyOrigin"></label>
@@ -193,6 +194,65 @@ $('cutSave').onclick=()=>{
 };
 renderCuts();
 const shots=[];
+const boardLimit=4*1024*1024;
+function parseBoard(text){
+ const data=JSON.parse(text);
+ const exact=(obj,keys)=>obj!==null&&typeof obj==='object'&&!Array.isArray(obj)&&
+  Object.keys(obj).length===keys.length&&keys.every(k=>Object.hasOwn(obj,k));
+ const line=v=>typeof v==='string'&&!/[\r\n]/.test(v);
+ if(!exact(data,['title','sources','characters','shots'])||!line(data.title)||!data.title.trim()||
+    !exact(data.characters,[])||!exact(data.sources,['S1'])||
+    !Array.isArray(data.shots)||!data.shots.length)throw Error();
+ const src=data.sources.S1;
+ if(!exact(src,['origin','rights','evidence'])||!line(src.origin)||!src.origin.trim()||
+    !line(src.evidence)||!['pending','licensed','original'].includes(src.rights))throw Error();
+ const ids=new Set();
+ let total=0;
+ for(const shot of data.shots){
+  if(!exact(shot,['id','duration_ms','visual','script','cast','sources'])||
+     typeof shot.id!=='string'||!/^A[1-9][0-9]*$/.test(shot.id)||ids.has(shot.id)||
+     !Number.isSafeInteger(shot.duration_ms)||shot.duration_ms<=0||
+     typeof shot.visual!=='string'||!shot.visual.trim()||typeof shot.script!=='string'||
+     !Array.isArray(shot.cast)||shot.cast.length||!Array.isArray(shot.sources)||
+     shot.sources.length!==1||shot.sources[0]!=='S1')throw Error();
+  ids.add(shot.id);
+  total+=shot.duration_ms;
+ }
+ // JSON.parse keeps only the last duplicate. Count keys outside string values.
+ const keyCount=text.replace(/"(?:[^"\\]|\\.)*"/g,'').split(':').length-1;
+ const expectedKeys=Object.keys(data).length+1+Object.keys(src).length+Object.keys(data.shots[0]).length*data.shots.length;
+ if(keyCount!==expectedKeys||!Number.isSafeInteger(total))throw Error();
+ return data;
+}
+let boardRead=0;
+$('storyFile').onchange=async function(){
+ const token=++boardRead,file=this.files[0];
+ this.value='';
+ if(!file)return;
+ if(file.size>boardLimit){boardRender('4 MiB 이하의 콘티를 선택하세요.');return}
+ let data;
+ try{
+  const raw=await file.text();
+  if(token!==boardRead)return;
+  data=parseBoard(raw);
+ }catch{
+  if(token===boardRead)boardRender('화면 07에서 저장한 공통 출처 콘티인지 확인하세요.');
+  return;
+ }
+ const occupied=shots.length||shotDirty||$('storyTitle').value||$('storyOrigin').value||
+  $('storyEvidence').value||$('storyRights').value!=='pending';
+ if(occupied&&!confirm('현재 콘티와 저장하지 않은 입력을 선택한 파일로 교체할까요?'))return;
+ const src=data.sources.S1;
+ $('storyTitle').value=data.title;
+ $('storyOrigin').value=src.origin;
+ $('storyRights').value=src.rights;
+ $('storyEvidence').value=src.evidence;
+ shots.length=0;
+ for(const shot of data.shots)shots.push(shot);
+ selectShot(-1);
+};
+$('board').oninput=event=>{if(event.target!==$('storyFile'))boardRead++};
+$('board').onclick=event=>{if(event.target.tagName==='BUTTON')boardRead++};
 let editing=-1,shotDirty=false;
 function boardRender(message=''){
  const pick=$('shotPick');
@@ -234,7 +294,10 @@ $('shotApply').onclick=()=>{
  if(!visual||!Number.isSafeInteger(duration_ms)||duration_ms<=0||!Number.isSafeInteger(total)){
   boardRender('화면 설명과 양의 정수 길이를 입력하세요.');return;
  }
- const shot={id:shots[editing]?.id??'A'+(shots.length+1),duration_ms,visual,
+ let nextId=shots.length+1;
+ const used=new Set(shots.map(s=>s.id));
+ while(used.has('A'+nextId))nextId++;
+ const shot={id:shots[editing]?.id??'A'+nextId,duration_ms,visual,
   script:$('shotScript').value,cast:[],sources:['S1']};
  shots[editing<0?shots.length:editing]=shot;
  selectShot(-1);
@@ -253,8 +316,10 @@ $('storySave').onclick=()=>{
  if(!title||!origin||!shots.length){boardRender('작품명, 출처, 장면을 확인하세요.');return}
  const source={origin,rights:$('storyRights').value,evidence:$('storyEvidence').value.trim()};
  const project={title,sources:{S1:source},characters:{},shots};
+ const blob=new Blob([JSON.stringify(project,null,2)],{type:'application/json'});
+ if(blob.size>boardLimit){boardRender('4 MiB를 초과해 이 화면에서 다시 열 수 없습니다. 저장은 진행합니다.')}
  const a=document.createElement('a');
- a.href=URL.createObjectURL(new Blob([JSON.stringify(project,null,2)],{type:'application/json'}));
+ a.href=URL.createObjectURL(blob);
  a.download='story.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 };
 selectShot(-1);

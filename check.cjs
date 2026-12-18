@@ -4,7 +4,8 @@ for(const [,id] of html.matchAll(/id="(.*?)"/g))els[id]={parentNode:{textContent
 for(const [,id,val] of html.matchAll(/id="(\w+)" type="number"[^>]*value="(\d+)"/g))els[id].value=val
 let js=html.split('<script>')[1].split('</script>')[0]
 const saved=[]
-vm.runInNewContext(js.replace('PC_DATA_HERE',Buffer.from(JSON.stringify({gpu:['RTX 3060, 12288, 9100, 555']})).toString('base64')),{document:{getElementById:id=>els[id],createElement:()=>({click(){}})},TextDecoder,atob,isFinite,Blob:class{constructor(parts){saved.push(parts.join(''))}},URL:{createObjectURL:()=>'blob:',revokeObjectURL(){}},setTimeout:()=>{}})
+let replaceBoard=false,requested=0
+vm.runInNewContext(js.replace('PC_DATA_HERE',Buffer.from(JSON.stringify({gpu:['RTX 3060, 12288, 9100, 555']})).toString('base64')),{confirm:()=>{requested++;return replaceBoard},document:{getElementById:id=>els[id],createElement:()=>({click(){}})},TextDecoder,atob,isFinite,Blob:class{constructor(parts){saved.push(parts.join(''))}},URL:{createObjectURL:()=>'blob:',revokeObjectURL(){}},setTimeout:()=>{}})
 const set=(id,v)=>{els[id].value=String(v);els[id].oninput?.()},rows=()=>els.rows.innerHTML.split('<tr').length-1
 assert(els.pc.textContent.includes('RTX 3060'))
 assert.equal(els.total.textContent,'24.9시간')
@@ -136,6 +137,42 @@ function checkStoryboard(){
  return project
 }
 const boardFixture=checkStoryboard()
-checkSummary().then(()=>console.log(process.argv.includes('--cuts-json')?JSON.stringify(cutFixture):
+async function checkReopen(){
+ const file=els.storyFile
+ const load=(text,size=100)=>{file.files=[{size,text}];return file.onchange()}
+ const open=obj=>load(async()=>JSON.stringify(obj))
+ const save=()=>{els.storySave.onclick();return JSON.parse(saved.at(-1))}
+ const original=save()
+ const project=JSON.parse(JSON.stringify(original))
+ project.title='불러온 작품'
+ project.shots[0].id='A3'
+ project.shots[0].script='말했다: "가자": \\'
+ await open(project)
+ assert.equal(requested,1)
+ assert.deepEqual(save(),original)
+ replaceBoard=true
+ await open(project);assert.deepEqual(save(),project)
+ for(const bad of [{characters:{C1:{}}},{shots:[project.shots[0],project.shots[0]]},
+   ...[{duration_ms:0},{id:'<img>'},{cast:['C1']},{sources:['S2']},{extra:true}]
+    .map(change=>({shots:[{...project.shots[0],...change}]}))]){
+  await open({...project,...bad});assert.deepEqual(save(),project)
+ }
+ await load(async()=>'{')
+ await load(async()=>'{"title":"duplicate",'+JSON.stringify(original).slice(1))
+ await load(async()=>JSON.stringify(original),4194305)
+ assert.equal(requested,2)
+ let finish
+ const waiting=()=>load(()=>new Promise(resolve=>{finish=resolve}))
+ const stale=waiting()
+ await open(project);finish(JSON.stringify(original));await stale
+ assert.deepEqual(save(),project)
+ const late=waiting()
+ set('storyTitle','수정 중');els.board.oninput({target:els.storyTitle})
+ finish(JSON.stringify(original));await late
+ assert.equal(els.storyTitle.value,'수정 중')
+ set('shotVisual','다음 장면');els.shotApply.onclick()
+ assert.deepEqual(save().shots.map(s=>s.id),['A3','A1','A4'])
+}
+Promise.all([checkSummary(),checkReopen()]).then(()=>console.log(process.argv.includes('--cuts-json')?JSON.stringify(cutFixture):
  process.argv.includes('--board-json')?JSON.stringify(boardFixture):'PASS'))
  .catch(err=>{console.error(err);process.exitCode=1})
