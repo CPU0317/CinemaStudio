@@ -18,6 +18,7 @@
 #cuts label{min-width:0}
 #cuts button:disabled{opacity:.5;cursor:default}
 #cutLog{white-space:pre-line;overflow-wrap:anywhere;max-height:16rem;overflow:auto}
+#cutHistory{white-space:pre-line;overflow-wrap:anywhere;max-height:12rem;overflow:auto}
 #cutInfo{color:#64d5bb}
 #cutComparison{overflow:auto;margin-bottom:16px;font-variant-numeric:tabular-nums}
 #cutComparison caption{text-align:left;color:#ffce91}
@@ -71,6 +72,7 @@
 <label>가로 (px)<input id="cutWidth" type="number" min="1" max="16384" autocomplete="off"></label>
 <label>세로 (px)<input id="cutHeight" type="number" min="1" max="16384" autocomplete="off"></label>
 </div>
+<p id="cutHistory" role="status"></p>
 <div class="grid">
 <label>기록 구분<select id="cutSource" autocomplete="off"><option value="simulation">모의 기록</option><option value="manual">실측값 수기 입력</option></select></label>
 <label>장면<select id="cutScene">
@@ -239,15 +241,38 @@ function formatSummary({groups,excluded}){
  });
  return ['전체 제외 내역　'+counts.join(' · '),...(rows.length?rows:['집계 가능한 영상이 없습니다.'])].join('\n');
 }
-let selection=0;
+let selection=0,historyGroups=null;
+function compareCutHistory(){
+ const view=$('cutHistory');
+ if(!historyGroups){view.textContent='해상도 대조를 위해 05에서 영상 요약을 여세요.';return}
+ if(!historyGroups.length){view.textContent='영상 요약에 대조할 성공 그룹이 없습니다.';return}
+ const settings=cutEntries.length?cutSettings:readSettings();
+ if(!validSettings(settings)){
+  view.textContent=cutEntries.length?'생성 조건이 없는 기록이라 대조할 수 없습니다.':'생성 조건을 모두 입력하면 이력과 해상도를 대조합니다.';
+  return;
+ }
+ const {width,height}=settings;
+ const matches=historyGroups.filter(g=>g.width===width&&g.height===height);
+ const source=cutEntries.length?(cutSource==='manual'?'수기':'모의'):'입력 중';
+ const title=source+' · '+width+'×'+height+' · 같은 해상도 '+matches.length+' / '+historyGroups.length+'그룹';
+ const rows=matches.slice(0,10).map(g=>g.model+' · '+g.frames+'프레임 · 성공 '+g.count+'건');
+ if(matches.length>10)rows.push('외 '+(matches.length-10)+'그룹 · 전체 목록은 05에서 확인하세요.');
+ view.textContent=[title,...rows,'모델 번호는 요약 파일 안에서만 유효합니다. 모델과 컷 길이는 직접 확인하세요.'].join('\n');
+}
 $('summaryFile').onchange=async function(){
  const current=++selection,file=this.files[0],view=$('summaryText');
  view.textContent='';
+ historyGroups=null;
+ compareCutHistory();
  if(!file)return;
  if(file.size>1024*1024){view.textContent='1 MiB 이하 요약 파일을 선택하세요.';return}
  try{
   const raw=await file.text();
-  if(current===selection)view.textContent=formatSummary(JSON.parse(raw));
+  if(current!==selection)return;
+  const summary=JSON.parse(raw);
+  view.textContent=formatSummary(summary);
+  historyGroups=summary.groups.map(({model,width,height,frames,count})=>({model,width,height,frames,count}));
+  compareCutHistory();
  }catch{
   if(current===selection)view.textContent='영상 요약 파일을 읽지 못했습니다. --videos 출력과 그룹 수를 확인하세요.';
  }
@@ -364,6 +389,7 @@ const cutLimit=4*1024*1024;
 let cutSource=null,cutBase=0,cutRead=0;
 const settingIds={model:'cutModel',width:'cutWidth',height:'cutHeight',seconds:'cutSeconds'};
 let cutSettings=null;
+for(const id of Object.values(settingIds))$(id).oninput=compareCutHistory;
 function validSettings(s){
  const integer=(n,max)=>Number.isInteger(n)&&n>=1&&n<=max;
  return s&&typeof s.model==='string'&&/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(s.model)&&
@@ -576,6 +602,7 @@ function renderCuts(changed=true){
   $('msg').textContent='6컷 기록 변경으로 이전 속도를 복원했습니다.';
   calc();
  }else if(changed)$('cutEstimateInfo').textContent='';
+ compareCutHistory();
  renderCutComparison();
  const n=cutEntries.length,{kept,missing,ms}=cutSample();
  $('cutEstimate').disabled=cutSource!=='manual'||missing.length>0;

@@ -494,7 +494,45 @@ async function checkResume(){
  await load(cutFixture);assert.equal(els.cutModel.value,'');assert.deepEqual(exported(),cutFixture)
 
 }
-Promise.all([checkSummary(),checkReopen(),checkJobs()]).then(checkRevision).then(checkMemory).then(checkResume).then(()=>console.log(
+async function checkCutHistory(){
+ const display=()=>els.cutHistory.textContent
+ const choose=text=>{els.summaryFile.files=[{size:512,text}];return els.summaryFile.onchange()}
+ const show=obj=>choose(async()=>JSON.stringify(obj))
+ const load=async obj=>{
+  els.cutFile.files=[{size:512,text:async()=>JSON.stringify(obj)}]
+  await els.cutFile.onchange()
+ }
+ const row={width:1280,height:704,model:'M1',frames:121,count:2,median_seconds:3}
+ const excluded={failed:0,cached:1,invalid:0,unknown:0,image:0,incomplete:0}
+ const report={excluded,groups:[row,{...row,frames:81},{...row,width:704,height:1280}]}
+ await show(report)
+ assert(display().includes('조건이 없는'))
+ await load({...settingsFixture,source:'simulation'})
+ assert(display().includes('모의 · 1280×704 · 같은 해상도 2 / 3그룹'))
+ assert(display().includes('121프레임')&&display().includes('81프레임'))
+ assert(els.cutEstimate.disabled)
+ await load(settingsFixture)
+ assert(display().includes('수기'))
+ const before=[els.secs.value,els.tries.value,els.basis.textContent]
+ await show({...report,groups:[{...row,height:720}]})
+ assert(display().includes('0 / 1그룹')&&!display().includes('121프레임'))
+ await show({...report,groups:[]});assert(display().includes('없습니다'))
+ await show({...report,groups:Array.from({length:12},(_,i)=>({...row,frames:i+1}))})
+ assert(display().includes('외 2그룹')&&!display().includes('11프레임'))
+ let finish
+ const older=choose(()=>new Promise(resolve=>{finish=resolve}))
+ assert(!display().includes('프레임'))
+ await show({groups:[{...row,model:'private'}],excluded})
+ finish(JSON.stringify(report));await older
+ assert(!display().includes('프레임')&&!display().includes('private'))
+ assert.deepEqual(before,[els.secs.value,els.tries.value,els.basis.textContent])
+ if(process.argv.includes('--compare-json')){
+  await show(JSON.parse(fs.readFileSync(0,'utf8')))
+  return display()
+ }
+}
+Promise.all([checkSummary(),checkReopen(),checkJobs()]).then(checkRevision).then(checkMemory).then(checkResume).then(checkCutHistory).then(comparison=>console.log(
+ process.argv.includes('--compare-json')?comparison:
  process.argv.includes('--settings-json')?JSON.stringify(settingsFixture):
  process.argv.includes('--resumed-json')?JSON.stringify(resumedFixture):
  process.argv.includes('--memory-json')?JSON.stringify(memoryFixture):
