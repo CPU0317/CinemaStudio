@@ -113,7 +113,7 @@ MAX_HISTORY_BYTES = 8 * 1024 * 1024
 
 
 def _local_json(path):
-    """Read only the local ComfyUI history, without proxy or redirect support."""
+    """Read local ComfyUI JSON, without proxy or redirect support."""
     conn = http.client.HTTPConnection("127.0.0.1", 8188, timeout=5)
     try:
         conn.request("GET", path)
@@ -128,6 +128,33 @@ def _local_json(path):
             return json.loads(body.decode("utf-8-sig"))
     finally:
         conn.close()
+
+
+def local_memory():
+    """Return only memory counters for ComfyUI's primary CUDA device and host."""
+    data = _local_json("/system_stats")
+    devices = data.get("devices") if isinstance(data, dict) else None
+    if not isinstance(devices, list) or not devices or not isinstance(devices[0], dict):
+        raise ValueError("Missing primary GPU")
+    gpu = devices[0]
+    if gpu.get("type") != "cuda":
+        raise ValueError("Primary device is not CUDA")
+
+    def counters(source, key):
+        if not isinstance(source, dict):
+            raise ValueError("Missing memory data")
+        total, free = source.get(key + "_total"), source.get(key + "_free")
+        if (type(total) is not int or type(free) is not int
+                or not 0 <= free <= total or not 2**20 <= total < 2**63):
+            raise ValueError("Invalid memory counters")
+        return dict(total_mib=total // 2**20, free_mib=free // 2**20)
+
+    result = {"vram": counters(gpu, "vram")}
+    try:
+        result["ram"] = counters(data.get("system"), "ram")
+    except ValueError:
+        result["ram"] = None
+    return result
 
 
 def local_history():
