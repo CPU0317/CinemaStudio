@@ -423,6 +423,42 @@ async function checkResume(){
  splitPeaks.scenes.forest[1].peak_ram_mib=19999
  await load(splitPeaks)
  assert.deepEqual(cutRow('숲'),['3','1','33.3%','1','1','4000','11000','19999'])
+ const apply=els.cutEstimate
+ set('mins',15);set('clip',5);set('secs',166);set('tries',3)
+ assert(apply.disabled)
+ apply.onclick();assert.equal(els.secs.value,166)
+ const sample=JSON.parse(JSON.stringify(cutFixture))
+ sample.source='manual'
+ sample.scenes.forest[0].elapsed_ms=1792001
+ const partial={...sample,scenes:{...sample.scenes,dawn:[]}}
+ await load(partial);assert(apply.disabled)
+ apply.onclick();assert.equal(els.secs.value,166)
+ await load(sample);assert(!apply.disabled)
+ replaceBoard=false
+ apply.onclick();assert.equal(els.secs.value,166)
+ replaceBoard=true
+ set('clip','');apply.onclick();assert.equal(els.secs.value,166)
+ set('clip',5);set('hours','');apply.onclick();assert.equal(els.secs.value,166)
+ set('hours',58);apply.onclick();apply.onclick()
+ assert.equal(els.secs.value,301);assert.equal(els.tries.value,1)
+ assert(els.tries.readOnly);assert.equal(els.total.textContent,'15.1시간')
+ els.save.onclick()
+ const estimate=saved.at(-1)
+ assert(estimate.includes('6컷 수기 기록 · 1800001 ms / 6컷'))
+ for(const m of [10,15,20,30])assert(estimate.includes(m+'분'))
+ set('clip',4);assert.equal(els.secs.value,166);assert.equal(els.tries.value,3)
+ apply.onclick()
+ set('cutScene','forest');set('cutResult','failed');set('cutTime',2000)
+ set('cutVRAM',8700);set('cutRAM',16000);els.cutAdd.onclick()
+ assert.equal(els.secs.value,166);assert(!els.tries.readOnly)
+ apply.onclick();els.cutUndo.onclick();assert.equal(els.secs.value,166)
+ apply.onclick();await load(cutFixture)
+ assert.equal(els.secs.value,166);assert(!els.basis.textContent.includes('6컷'))
+ assert(apply.disabled)
+ sample.scenes.forest[0].elapsed_ms=600000000
+ await load(sample);apply.onclick()
+ assert.equal(els.secs.value,166);assert(els.cutEstimateInfo.textContent.includes('86400'))
+
 }
 Promise.all([checkSummary(),checkReopen(),checkJobs()]).then(checkRevision).then(checkMemory).then(checkResume).then(()=>console.log(
  process.argv.includes('--resumed-json')?JSON.stringify(resumedFixture):
