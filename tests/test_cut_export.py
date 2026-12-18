@@ -34,3 +34,16 @@ class CutExport(unittest.TestCase):
         self.assertEqual(forest["elapsed_ms"], 555)
         self.assertEqual(forest["peak_vram_mib"], 8500)
         self.assertEqual(forest["peak_ram_mib"], 18000)
+
+    @unittest.skipUnless(shutil.which("node"), "Node is required for the UI fixture")
+    def test_resume_and_append(self):
+        check = Path(__file__).resolve().parents[1] / "check.cjs"
+        raw = subprocess.check_output(["node", str(check), "--resumed-json"], timeout=20)
+        log = json.loads(raw, object_pairs_hook=unique_keys)
+        report = summarize(log)
+        self.assertEqual(report["source"], "simulation")
+        self.assertEqual(report["total"]["attempts"], 10)
+        self.assertEqual(report["total"]["elapsed_ms"], 12222)
+        self.assertEqual(report["total"]["kept"], 6)
+        self.assertEqual([row["outcome"] for row in log["scenes"]["forest"]],
+                         ["failed", "rejected", "kept", "rejected"])
