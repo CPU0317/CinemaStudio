@@ -88,6 +88,15 @@
 </div>
 <button id="refLoad">ID 불러오기</button> <button id="refApply">자료 적용</button> <button id="refClear">입력 초기화</button>
 </details>
+<details>
+<summary>인물 기준 이미지</summary>
+<label>등록한 인물 ID<input id="imageActor" placeholder="C1"></label>
+<label>로컬 이미지 선택 (PNG, JPEG, WebP · 최대 16 MiB)<input id="actorImage" type="file" accept="image/png,image/jpeg,image/webp"></label>
+<small>출처는 인물 자료에 등록하세요. 콘티에는 이미지 확인용 해시만 남습니다. 다시 열면 같은 파일을 선택해 확인하세요.</small>
+<p id="imageStatus" role="status"></p>
+<img id="imagePreview" alt="선택한 인물 기준 이미지" hidden style="max-width:100%;max-height:300px">
+<button id="imageClear">기준 이미지 연결 해제</button>
+</details>
 <p id="refList" style="white-space:pre-line;overflow-wrap:anywhere"></p>
 <label>편집할 장면<select id="shotPick"><option value="">새 장면</option></select></label>
 <div class="grid">
@@ -213,6 +222,63 @@ $('cutSave').onclick=()=>{
 renderCuts();
 const shots=[];
 let people={},extras={},refDirty=false;
+let imageRead=0,previewURL=null;
+const verifiedImages=new Set();
+function resetPreview(){
+ imageRead++;
+ $('storySave').disabled=false;
+ if(previewURL)URL.revokeObjectURL(previewURL);
+ previewURL=null;
+ $('imagePreview').hidden=true;
+ $('imagePreview').removeAttribute('src');
+ $('imageStatus').textContent='';
+}
+$('imageActor').oninput=resetPreview;
+$('actorImage').onchange=async function(){
+ resetPreview();
+ const token=imageRead,id=$('imageActor').value.trim(),file=this.files[0];
+ this.value='';
+ const status=$('imageStatus');
+ if(!file)return;
+ if(!Object.hasOwn(people,id))return status.textContent='먼저 등록한 인물 ID를 입력하세요.';
+ if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>16*1024*1024)
+  return status.textContent='16 MiB 이하의 PNG, JPEG 또는 WebP를 선택하세요.';
+ $('storySave').disabled=true;
+ status.textContent='이미지 확인 중';
+ try{
+  const bitmap=await createImageBitmap(file);
+  bitmap.close();
+  if(token!==imageRead)return;
+  const hash=await crypto.subtle.digest('SHA-256',await file.arrayBuffer());
+  if(token!==imageRead)return;
+  const digest=Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('');
+  const person=people[id],old=person.reference_sha256;
+  if(old&&old!==digest&&!confirm('기존 기준 이미지와 다릅니다. 새 이미지로 교체할까요?')){
+   status.textContent='교체를 취소했습니다. 기존 연결을 유지합니다.';return;
+  }
+  previewURL=URL.createObjectURL(file);
+  $('imagePreview').src=previewURL;
+  $('imagePreview').hidden=false;
+  person.reference_sha256=digest;
+  verifiedImages.add(id);
+  boardRead++;
+  boardRender();
+  status.textContent=id+(old===digest?' · 기존 이미지와 일치합니다.':' · 연결했습니다. 콘티를 다시 저장하세요.');
+ }catch{
+  if(token===imageRead)status.textContent='이미지 디코딩 또는 해시 확인에 실패했습니다.';
+ }finally{
+  if(token===imageRead)$('storySave').disabled=false;
+ }
+};
+$('imageClear').onclick=()=>{
+ const id=$('imageActor').value.trim();
+ resetPreview();
+ if(!Object.hasOwn(people,id)||!people[id].reference_sha256)return;
+ if(!confirm('기준 이미지 연결을 해제할까요?'))return;
+ delete people[id].reference_sha256;
+ verifiedImages.delete(id);
+ boardRender('연결을 해제했습니다. 콘티를 다시 저장하세요.');
+};
 const refFields=['refId','refName','refRights','refEvidence','refLook','refSources'];
 function refReset(){
  for(const k of refFields)$(k).value=k==='refRights'?'pending':'';
@@ -253,7 +319,7 @@ $('refApply').onclick=()=>{
   if(!appearance||!sources.length||!validRefs(sources,{S1:true,...extras})||evidence||rights!=='pending')
    return boardRender('인물 외형과 출처 ID를 확인하고 출처 권한 입력란은 비워 두세요.');
   if(people[id]&&!confirm('기존 인물 정보를 수정할까요?'))return;
-  people[id]={name,appearance,sources};
+  people[id]={...people[id],name,appearance,sources};
  }else if(/^S[1-9][0-9]*$/.test(id)&&id!=='S1'){
   if(appearance||sources.length)return boardRender('출처 등록 시 인물 입력란은 비워 두세요.');
   if(extras[id]&&!confirm('기존 출처 정보를 수정할까요?'))return;
@@ -276,8 +342,15 @@ function parseBoard(text){
      !line(src.origin)||!src.origin.trim()||!line(src.evidence)||
      !['pending','licensed','original'].includes(src.rights))throw Error();
  }
+ let imageKeys=0;
  for(const [id,p] of Object.entries(data.characters)){
-  if(!/^C[1-9][0-9]*$/.test(id)||!exact(p,['name','appearance','sources'])||
+  const fields=['name','appearance','sources'];
+  if(p&&Object.hasOwn(p,'reference_sha256')){
+   if(typeof p.reference_sha256!=='string'||!/^[a-f0-9]{64}$/.test(p.reference_sha256))throw Error();
+   fields.push('reference_sha256');
+   imageKeys++;
+  }
+  if(!/^C[1-9][0-9]*$/.test(id)||!exact(p,fields)||
      !line(p.name)||!p.name.trim()||!line(p.appearance)||!p.appearance.trim()||
      !validRefs(p.sources,data.sources)||!p.sources.length)throw Error();
  }
@@ -294,7 +367,7 @@ function parseBoard(text){
  }
  // JSON.parse keeps only the last duplicate. Count keys outside string values.
  const keyCount=text.replace(/"(?:[^"\\]|\\.)*"/g,'').split(':').length-1;
- const expectedKeys=4+4*(Object.keys(data.sources).length+Object.keys(data.characters).length)+6*data.shots.length;
+ const expectedKeys=imageKeys+4+4*(Object.keys(data.sources).length+Object.keys(data.characters).length)+6*data.shots.length;
  if(keyCount!==expectedKeys||!Number.isSafeInteger(total))throw Error();
  return data;
 }
@@ -321,6 +394,9 @@ $('storyFile').onchange=async function(){
  $('storyOrigin').value=src.origin;
  $('storyRights').value=src.rights;
  $('storyEvidence').value=src.evidence;
+ resetPreview();
+ verifiedImages.clear();
+ $('imageActor').value='';
  people=data.characters;
  extras={...data.sources};delete extras.S1;
  refReset();
@@ -344,7 +420,8 @@ function boardRender(message=''){
  if($('storyRights').value==='pending'||!$('storyEvidence').value.trim())pending.add('S1');
  const affected=new Set(Object.keys(people).filter(k=>people[k].sources.some(id=>pending.has(id))));
  $('refList').textContent=[...Object.entries(extras).map(([id,s])=>id+' · '+s.origin),
-  ...Object.entries(people).map(([id,p])=>id+' · '+p.name+' · '+p.appearance+' · '+p.sources.join(', '))].join('\n');
+  ...Object.entries(people).map(([id,p])=>id+' · '+p.name+' · '+p.appearance+' · '+p.sources.join(', ')+
+   (p.reference_sha256?(verifiedImages.has(id)?' · 이미지 확인됨':' · 이미지 재확인 필요'):''))].join('\n');
  let end=0;
  $('shotList').textContent=shots.map((s,i)=>{
   const start=end;

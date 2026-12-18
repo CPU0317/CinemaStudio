@@ -1,11 +1,13 @@
 const assert=require('node:assert'),fs=require('node:fs'),vm=require('node:vm')
 const html=fs.readFileSync(__dirname+'/Studio.html','utf8'),els={}
-for(const [,id] of html.matchAll(/id="(.*?)"/g))els[id]={parentNode:{textContent:id},style:{},value:'',validity:{valid:true}}
+for(const [,id] of html.matchAll(/id="(.*?)"/g))els[id]={removeAttribute(k){delete this[k]},parentNode:{textContent:id},style:{},value:'',validity:{valid:true}}
 for(const [,id,val] of html.matchAll(/id="(\w+)" type="number"[^>]*value="(\d+)"/g))els[id].value=val
 let js=html.split('<script>')[1].split('</script>')[0]
 const saved=[]
 let replaceBoard=false,requested=0
-vm.runInNewContext(js.replace('PC_DATA_HERE',Buffer.from(JSON.stringify({gpu:['RTX 3060, 12288, 9100, 555']})).toString('base64')),{confirm:()=>{requested++;return replaceBoard},document:{getElementById:id=>els[id],createElement:()=>({click(){}})},TextDecoder,atob,isFinite,Blob:class{constructor(parts){saved.push(parts.join(''))}},URL:{createObjectURL:()=>'blob:',revokeObjectURL(){}},setTimeout:()=>{}})
+vm.runInNewContext(js.replace('PC_DATA_HERE',Buffer.from(JSON.stringify({gpu:['RTX 3060, 12288, 9100, 555']})).toString('base64')),{crypto:require('node:crypto').webcrypto,
+ createImageBitmap:async file=>{if(file.bad)throw Error();return {close(){}}},
+ confirm:()=>{requested++;return replaceBoard},document:{getElementById:id=>els[id],createElement:()=>({click(){}})},TextDecoder,atob,isFinite,Blob:class{constructor(parts){saved.push(parts.join(''))}},URL:{createObjectURL:()=>'blob:',revokeObjectURL(){}},setTimeout:()=>{}})
 const set=(id,v)=>{els[id].value=String(v);els[id].oninput?.()},rows=()=>els.rows.innerHTML.split('<tr').length-1
 assert(els.pc.textContent.includes('RTX 3060'))
 assert.equal(els.total.textContent,'24.9시간')
@@ -203,6 +205,46 @@ async function checkReopen(){
  assert.equal(els.shotCast.value,'C1')
  set('shotVisual','수정');els.shotApply.onclick()
  assert.deepEqual(save().shots[0].cast,['C1'])
+ const choose=async (bytes,extra={})=>{
+  els.actorImage.files=[{type:'image/png',name:'private.png',size:bytes.length,
+   arrayBuffer:async()=>Buffer.from(bytes),...extra}]
+  await els.actorImage.onchange()
+ }
+ set('imageActor','C1')
+ await choose('sample')
+ const linked=save(),digest=require('node:crypto').createHash('sha256').update('sample').digest('hex')
+ assert.equal(linked.characters.C1.reference_sha256,digest)
+ assert(!JSON.stringify(linked).includes('private.png'))
+ assert(!els.imagePreview.hidden)
+ await open(linked)
+ assert(els.imagePreview.hidden)
+ assert(els.refList.textContent.includes('재확인 필요'))
+ set('imageActor','C1')
+ await choose('sample')
+ assert(els.imageStatus.textContent.includes('일치'))
+ replaceBoard=false
+ await choose('changed')
+ assert.deepEqual(save(),linked)
+ replaceBoard=true
+ for(const invalid of [{bad:true},{size:16777217},{type:'image/svg+xml'}]){
+  await choose('changed',invalid)
+  assert.deepEqual(save(),linked)
+ }
+ let resume
+ const slow=choose('slow',{arrayBuffer:()=>new Promise(resolve=>{resume=resolve})})
+ await new Promise(resolve=>setImmediate(resolve))
+ assert(els.storySave.disabled)
+ set('imageActor','C2')
+ resume(Buffer.from('slow'));await slow
+ assert(!els.storySave.disabled)
+ assert.deepEqual(save(),linked)
+ set('imageActor','C1')
+ set('refId','C1');els.refLoad.onclick();set('refLook','새 외형');els.refApply.onclick()
+ assert.equal(save().characters.C1.reference_sha256,digest)
+ await choose('changed')
+ assert.notEqual(save().characters.C1.reference_sha256,digest)
+ els.imageClear.onclick()
+ assert(!Object.hasOwn(save().characters.C1,'reference_sha256'))
 }
 Promise.all([checkSummary(),checkReopen()]).then(()=>console.log(process.argv.includes('--cuts-json')?JSON.stringify(cutFixture):
  process.argv.includes('--board-json')?JSON.stringify(boardFixture):process.argv.includes('--cast-json')?JSON.stringify(castFixture):'PASS'))

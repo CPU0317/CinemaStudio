@@ -1,6 +1,7 @@
 """Build an offline shot timeline from a manually authored script."""
 import argparse
 import json
+import re
 from pathlib import Path
 
 DEFAULT = Path("output/story.json")
@@ -53,6 +54,10 @@ def build(project):
         require(filled(key) and isinstance(person, dict), "characters")
         require(filled(person.get("name")) and filled(person.get("appearance")), "appearance")
         references(person, "sources", sources)
+        if "reference_sha256" in person:
+            digest = person["reference_sha256"]
+            require(isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest),
+                    "reference_sha256")
 
     timeline, blocked, seen = [], [], set()
     start = 0
