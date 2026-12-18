@@ -19,6 +19,9 @@
 #cuts button:disabled{opacity:.5;cursor:default}
 #cutLog{white-space:pre-line;overflow-wrap:anywhere;max-height:16rem;overflow:auto}
 #cutInfo{color:#64d5bb}
+#cutComparison{overflow:auto;margin-bottom:16px;font-variant-numeric:tabular-nums}
+#cutComparison caption{text-align:left;color:#ffce91}
+#cutComparison :is(th,td){padding:7px;white-space:nowrap}
 @media(max-width:560px){#cuts .grid{grid-template-columns:1fr}}
 #board{margin-top:16px}
 #board textarea,#board select{width:100%;background:#0c1119;color:white;font:inherit;border:1px solid #3c4758;border-radius:8px;padding:9px;margin:5px 0 12px}
@@ -82,7 +85,14 @@
 <button id="memoryClear" disabled>적용 취소</button>
 </details>
 <button id="cutAdd">시도 추가</button> <button id="cutUndo" disabled>마지막 추가 취소</button> <button id="cutSave" disabled>기록 JSON 저장</button>
-<p id="cutInfo" role="status"></p><div id="cutLog"></div>
+<p id="cutInfo" role="status"></p>
+<div id="cutComparison" tabindex="0" role="region" aria-label="장면별 기록 비교">
+<table><caption id="cutCaption"></caption>
+<thead><tr><th>장면</th><th>시도</th><th>채택</th><th>채택률</th><th>실패</th><th>불일치</th><th>누적 시간 (ms)</th><th>최대 VRAM (MiB)</th><th>최대 RAM (MiB)</th></tr></thead>
+<tbody id="cutRows"></tbody></table>
+<small>시간과 메모리는 실패·미채택을 포함한 모든 시도 기준입니다. — 표시는 기록이 없는 항목입니다.</small>
+</div>
+<div id="cutLog"></div>
 <small>추가한 기록만 저장합니다. 채택률은 생성 시도 기준이며 영상 품질 검수는 별도로 진행합니다.</small>
 </article>
 <article id="board">
@@ -459,7 +469,31 @@ $('memoryClear').onclick=()=>{
  lockMemory(false);
  renderCuts();
 };
+function renderCutComparison(){
+ const totals=new Map(Object.keys(cutNames).map(scene=>[scene,{
+  count:0,kept:0,failed:0,mismatch:0,ms:0,vram:0,ram:0
+ }]));
+ for(const {scene,item} of cutEntries){
+  const t=totals.get(scene);
+  t.count++;
+  if(item.outcome==='kept')t.kept++;
+  if(item.outcome==='failed')t.failed++;
+  if(item.consistency===false)t.mismatch++;
+  t.ms+=item.elapsed_ms;
+  t.vram=Math.max(t.vram,item.peak_vram_mib);
+  t.ram=Math.max(t.ram,item.peak_ram_mib);
+ }
+ const source=cutEntries.length?(cutSource==='manual'?'수기':'모의'):'기록 없음';
+ $('cutCaption').textContent='장면별 비교 · '+source;
+ // Only fixed scene names and calculated numbers enter this table.
+ $('cutRows').innerHTML=Array.from(totals,([scene,t])=>{
+  const rate=t.count?(100*t.kept/t.count).toFixed(1)+'%':'—';
+  const cells=[t.count,t.kept,rate,t.failed,t.mismatch,t.ms||'—',t.vram||'—',t.ram||'—'];
+  return '<tr><th scope="row">'+cutNames[scene]+'</th><td>'+cells.join('</td><td>')+'</td></tr>';
+ }).join('');
+}
 function renderCuts(){
+ renderCutComparison();
  const n=cutEntries.length,kept=cutEntries.filter(e=>e.item.outcome==='kept');
  const missing=Object.keys(cutNames).filter(k=>!kept.some(e=>e.scene===k));
  const ms=cutEntries.reduce((sum,e)=>sum+e.item.elapsed_ms,0);
