@@ -70,6 +70,14 @@
 <label>최대 VRAM (MiB)<input id="cutVRAM" type="number" min="1" step="1"></label>
 <label>최대 RAM (MiB)<input id="cutRAM" type="number" min="1" step="1"></label>
 </div>
+<details>
+<summary>메모리 관측 파일 불러오기</summary>
+<label>output/memory 폴더의 JSON (최대 16 KiB)<input id="memoryFile" type="file" accept=".json"></label>
+<small>기록 구분과 장면을 직접 선택하세요. 실행 성공과 영상 채택은 별개입니다. 관측 시간은 생성 시간에 넣지 않습니다.</small>
+<p id="memoryInfo" role="status"></p>
+<button id="memoryApply" disabled>메모리 두 값 적용</button>
+<button id="memoryClear" disabled>적용 취소</button>
+</details>
 <button id="cutAdd">시도 추가</button> <button id="cutUndo" disabled>마지막 추가 취소</button> <button id="cutSave" disabled>기록 JSON 저장</button>
 <p id="cutInfo" role="status"></p><div id="cutLog"></div>
 <small>추가한 기록만 저장합니다. 채택률은 생성 시도 기준이며 영상 품질 검수는 별도로 진행합니다.</small>
@@ -310,6 +318,84 @@ $('jobFile').onchange=async function(){
 const cutNames={harbor:'항구',forest:'숲',portrait:'인물',lake:'호수',ripples:'물결',dawn:'새벽'};
 const cutEntries=[],cutFields=['cutTime','cutVRAM','cutRAM'];
 let cutSource=null;
+const memoryStates=new Map(Object.entries({succeeded:'실행 성공',failed:'실행 실패',unknown:'이력 미확인',
+ unavailable:'조회 오류',stopped:'관측 중단',timeout:'시간 초과'}));
+let memoryRead=0,memoryReport=null,memoryApplied=false;
+function parseMemory(raw){
+ const r=JSON.parse(raw),count=n=>Number.isSafeInteger(n)&&n>=0;
+ const peak=(value,n)=>n?count(value):value===null;
+ const fields=['scene','attempt','started_utc','state','samples','ram_samples','discarded',
+  'peak_vram_mib','peak_ram_mib','observation_ms'];
+ if(!r||Object.keys(r).length!==fields.length||!fields.every(k=>Object.hasOwn(r,k))||
+    raw.replace(/"(?:[^"\\]|\\.)*"/g,'').split(':').length-1!==fields.length||
+    typeof r.scene!=='string'||!Object.hasOwn(cutNames,r.scene)||!memoryStates.has(r.state)||
+    !count(r.attempt)||!r.attempt||r.attempt>999999||!count(r.observation_ms)||
+    typeof r.started_utc!=='string'||!Number.isFinite(Date.parse(r.started_utc))||
+    !count(r.samples)||!count(r.ram_samples)||r.ram_samples>r.samples||!count(r.discarded)||
+    !peak(r.peak_vram_mib,r.samples)||!peak(r.peak_ram_mib,r.ram_samples))throw Error();
+ return r;
+}
+function memoryReady(r){
+ return r&&r.state==='succeeded'&&r.samples>0&&r.ram_samples===r.samples&&
+  !r.discarded&&r.peak_vram_mib>0&&r.peak_ram_mib>0;
+}
+function matchesAttempt(r){
+ return r.scene===$('cutScene').value&&r.attempt===1+cutEntries.filter(e=>e.scene===r.scene).length;
+}
+function lockMemory(locked){
+ memoryApplied=locked;
+ $('memoryFile').disabled=$('cutScene').disabled=locked;
+ $('cutSource').disabled=locked||cutEntries.length>0;
+ $('cutUndo').disabled=locked||!cutEntries.length;
+ $('cutVRAM').readOnly=$('cutRAM').readOnly=locked;
+ $('memoryApply').disabled=locked||!memoryReady(memoryReport);
+ $('memoryClear').disabled=!locked;
+}
+$('memoryFile').onchange=async function(){
+ if(memoryApplied)return;
+ const token=++memoryRead,file=this.files[0],info=$('memoryInfo');
+ this.value='';
+ memoryReport=null;
+ $('memoryApply').disabled=true;
+ info.textContent='';
+ if(!file)return;
+ try{
+  if(file.size>16384)throw Error();
+  const raw=await file.text();
+  if(token!==memoryRead)return;
+  const r=parseMemory(raw);
+  memoryReport=r;
+  info.textContent=[cutNames[r.scene]+' '+r.attempt+'회차',memoryStates.get(r.state),
+   '관측 시작 '+new Date(r.started_utc).toLocaleString('ko-KR'),
+   'VRAM '+(r.peak_vram_mib??'미측정')+' / RAM '+(r.peak_ram_mib??'미측정')+' MiB',
+   '표본 '+r.samples+'개 (RAM '+r.ram_samples+'개), 제외 '+r.discarded+'개',
+   memoryReady(r)?'기록 구분과 시도를 확인한 뒤 적용하세요.':'검토 전용 · 성공하고 누락 없는 양의 관측값만 적용 가능합니다.'].join(' · ');
+  $('memoryApply').disabled=!memoryReady(r);
+ }catch{
+  if(token===memoryRead)info.textContent='cut_memory.py의 관측 파일과 크기를 확인하세요.';
+ }
+};
+$('memoryApply').onclick=()=>{
+ const r=memoryReport;
+ if(memoryApplied||!memoryReady(r))return;
+ if(!matchesAttempt(r)){
+  const scene=$('cutScene').value,next=1+cutEntries.filter(e=>e.scene===scene).length;
+  $('cutInfo').textContent='현재 입력할 '+cutNames[scene]+' '+next+'회차와 관측 파일이 다릅니다.';return;
+ }
+ if(['cutVRAM','cutRAM'].some(id=>$(id).value||$(id).validity.badInput)){
+  $('cutInfo').textContent='기존 메모리 입력을 확인하고 두 칸을 비워 주세요.';return;
+ }
+ $('cutVRAM').value=String(r.peak_vram_mib);
+ $('cutRAM').value=String(r.peak_ram_mib);
+ lockMemory(true);
+ $('cutInfo').textContent='메모리 적용됨 · 생성 시간과 결과를 확인한 후 시도를 추가하세요.';
+};
+$('memoryClear').onclick=()=>{
+ if(!memoryApplied)return;
+ $('cutVRAM').value=$('cutRAM').value='';
+ lockMemory(false);
+ renderCuts();
+};
 function renderCuts(){
  const n=cutEntries.length,kept=cutEntries.filter(e=>e.item.outcome==='kept');
  const missing=Object.keys(cutNames).filter(k=>!kept.some(e=>e.scene===k));
@@ -327,6 +413,9 @@ function renderCuts(){
 }
 $('cutAdd').onclick=()=>{
  const scene=$('cutScene').value,result=$('cutResult').value;
+ if(memoryApplied&&(!matchesAttempt(memoryReport)||result==='failed')){
+  $('cutInfo').textContent='관측 기록과 다릅니다. 메모리 적용을 취소하고 확인하세요.';return;
+ }
  const values=cutFields.map(id=>Number($(id).value));
  if(!values.every(v=>Number.isSafeInteger(v)&&v>0)||
     !['kept','rejected','mismatch','failed'].includes(result)){
@@ -337,6 +426,10 @@ $('cutAdd').onclick=()=>{
  cutEntries.push({scene,item:{elapsed_ms,peak_vram_mib,peak_ram_mib,
   outcome:result==='mismatch'?'rejected':result,
   consistency:result==='failed'?null:result!=='mismatch'}});
+ memoryRead++;
+ memoryReport=null;
+ $('memoryInfo').textContent='';
+ lockMemory(false);
  for(const id of [...cutFields,'cutResult'])$(id).value='';
  renderCuts();
 };

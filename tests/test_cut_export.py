@@ -22,3 +22,15 @@ class CutExport(unittest.TestCase):
         self.assertEqual(total["failed"], 1)
         self.assertEqual(total["kept"], 6)
         self.assertAlmostEqual(total["ms_per_kept"], 10000 / 6)
+
+    @unittest.skipUnless(shutil.which("node"), "Node is required for the UI fixture")
+    def test_memory_import_keeps_manual_decisions(self):
+        check = Path(__file__).resolve().parents[1] / "check.cjs"
+        raw = subprocess.check_output(["node", str(check), "--memory-json"], timeout=20)
+        report = summarize(json.loads(raw, object_pairs_hook=unique_keys))
+        self.assertEqual(report["source"], "simulation")
+        self.assertEqual(report["total"]["kept"], 0)
+        forest = report["scenes"]["forest"]
+        self.assertEqual(forest["elapsed_ms"], 555)
+        self.assertEqual(forest["peak_vram_mib"], 8500)
+        self.assertEqual(forest["peak_ram_mib"], 18000)
