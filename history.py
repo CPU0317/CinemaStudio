@@ -147,7 +147,8 @@ def local_memory():
         if (type(total) is not int or type(free) is not int
                 or not 0 <= free <= total or not 2**20 <= total < 2**63):
             raise ValueError("Invalid memory counters")
-        return dict(total_mib=total // 2**20, free_mib=free // 2**20)
+        return dict(total_mib=total // 2**20, free_mib=free // 2**20,
+                    used_mib=(total - free + 2**20 - 1) // 2**20)
 
     result = {"vram": counters(gpu, "vram")}
     try:
