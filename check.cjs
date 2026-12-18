@@ -321,7 +321,47 @@ async function checkRevision(){
  await load('broken')
  assert(els.jobPanel.hidden)
 }
-Promise.all([checkSummary(),checkReopen(),checkJobs()]).then(checkRevision).then(()=>console.log(
+let memoryFixture
+async function checkMemory(){
+ while(!els.cutUndo.disabled)els.cutUndo.onclick()
+ const file=els.memoryFile,apply=els.memoryApply
+ const valid={scene:'forest',attempt:1,state:'succeeded',started_utc:'2026-12-19T01:00:00.120000+00:00',
+  peak_vram_mib:8500,peak_ram_mib:18000,samples:2,ram_samples:2,discarded:0,observation_ms:3333}
+ const choose=(text,size=300)=>{file.files=[{size,text}];return file.onchange()}
+ const load=changes=>choose(async()=>JSON.stringify({...valid,...changes}))
+ for(const changes of [{state:'failed'},{discarded:1},{ram_samples:1},{samples:0},
+   {attempt:0},{peak_ram_mib:null},{scene:'toString'},{peak_vram_mib:1.5},{extra:1}]){
+  await load(changes)
+  assert(apply.disabled)
+ }
+ await choose(async()=>'{"samples":1,'+JSON.stringify(valid).slice(1))
+ assert(apply.disabled)
+ await choose(async()=>JSON.stringify(valid),16385)
+ assert(apply.disabled)
+ let release
+ const pending=choose(()=>new Promise(r=>{release=r}))
+ await load({})
+ release('{}');await pending
+ assert(!apply.disabled)
+ set('cutScene','lake');apply.onclick();assert.equal(els.cutVRAM.value,'')
+ set('cutScene','forest');set('cutTime',555);set('cutRAM',300)
+ apply.onclick();assert.equal(els.cutRAM.value,'300')
+ set('cutRAM','');apply.onclick()
+ assert.equal(els.cutTime.value,'555');assert.equal(els.cutResult.value,'')
+ assert.equal(els.cutSource.value,'simulation');assert(els.cutScene.disabled&&els.cutVRAM.readOnly)
+ els.memoryClear.onclick();assert.equal(els.cutRAM.value,'');assert(!els.cutScene.disabled)
+ apply.onclick();set('cutResult','failed');els.cutAdd.onclick();assert(els.cutSave.disabled)
+ set('cutResult','rejected');els.cutAdd.onclick();els.cutSave.onclick()
+ memoryFixture=JSON.parse(saved.at(-1))
+ assert.equal(memoryFixture.scenes.forest[0].peak_vram_mib,8500)
+ assert(!els.cutScene.disabled&&apply.disabled)
+ await load({});apply.onclick();assert.equal(els.cutRAM.value,'')
+ await load({attempt:2});apply.onclick();assert.equal(els.cutRAM.value,'18000')
+ assert(els.cutUndo.disabled)
+ els.memoryClear.onclick()
+}
+Promise.all([checkSummary(),checkReopen(),checkJobs()]).then(checkRevision).then(checkMemory).then(()=>console.log(
+ process.argv.includes('--memory-json')?JSON.stringify(memoryFixture):
  process.argv.includes('--revision-json')?JSON.stringify(revisionFixture):process.argv.includes('--cuts-json')?JSON.stringify(cutFixture):
  process.argv.includes('--board-json')?JSON.stringify(boardFixture):process.argv.includes('--cast-json')?JSON.stringify(castFixture):'PASS'))
  .catch(err=>{console.error(err);process.exitCode=1})
