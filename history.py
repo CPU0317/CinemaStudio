@@ -2,6 +2,7 @@
 import argparse
 import http.client
 import json
+import re
 from statistics import median
 from pathlib import Path
 
@@ -111,11 +112,11 @@ def video_report(data):
 MAX_HISTORY_BYTES = 8 * 1024 * 1024
 
 
-def local_history():
+def _local_json(path):
     """Read only the local ComfyUI history, without proxy or redirect support."""
     conn = http.client.HTTPConnection("127.0.0.1", 8188, timeout=5)
     try:
-        conn.request("GET", "/history?max_items=100")
+        conn.request("GET", path)
         with conn.getresponse() as response:
             if response.status != 200:
                 raise ValueError("Unexpected status")
@@ -129,15 +130,66 @@ def local_history():
         conn.close()
 
 
+def local_history():
+    return _local_json("/history?max_items=100")
+
+
+def local_job(job):
+    """Read a snapshot only. Missing history never authorizes another submission."""
+    if not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", job):
+        raise ValueError("Expected a canonical lowercase prompt UUID")
+    queue = _local_json("/queue")
+    if not isinstance(queue, dict):
+        raise ValueError("Invalid queue")
+    matches = []
+    for state in ("running", "pending"):
+        rows = queue.get("queue_" + state)
+        if not isinstance(rows, list):
+            raise ValueError("Invalid queue")
+        for row in rows:
+            if not isinstance(row, list) or len(row) < 2 or not isinstance(row[1], str):
+                raise ValueError("Invalid queue row")
+            if row[1] == job:
+                matches.append(state)
+    if len(matches) > 1:
+        raise ValueError("Ambiguous queue")
+    if matches:
+        return matches[0]
+
+    data = _local_json("/history/" + job)
+    if data == {}:
+        return "unknown"
+    if not isinstance(data, dict) or set(data) != {job} or not isinstance(data[job], dict):
+        raise ValueError("Invalid job history")
+    entry = data[job]
+    prompt = entry.get("prompt")
+    if "prompt" in entry and (not isinstance(prompt, list) or len(prompt) < 2 or prompt[1] != job):
+        raise ValueError("Mismatched history")
+    status = entry.get("status")
+    if not isinstance(status, dict):
+        raise ValueError("Invalid status")
+    if status.get("completed") is True and status.get("status_str") == "success":
+        return "succeeded"
+    if status.get("completed") is False and status.get("status_str") == "error":
+        return "failed"
+    return "unknown"
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser()
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("file", type=Path, nargs="?")
     source.add_argument("--local", action="store_true", help="Read local ComfyUI on port 8188")
+    source.add_argument("--job", help="Check a local ComfyUI prompt UUID without resubmitting")
     parser.add_argument("--videos", action="store_true", help="Group supported video runs only")
     args = parser.parse_args(argv)
+    if args.job is not None and args.videos:
+        parser.error("--job and --videos cannot be combined")
     analyze = video_report if args.videos else summarize
     try:
+        if args.job is not None:
+            print(json.dumps({"state": local_job(args.job)}))
+            return
         data = local_history() if args.local else json.loads(args.file.read_text(encoding="utf-8-sig"))
         report = analyze(data)
     except (OSError, http.client.HTTPException, ValueError, RecursionError):
