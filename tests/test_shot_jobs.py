@@ -111,7 +111,9 @@ class ShotJobs(unittest.TestCase):
             self.assertFalse(self.folder.exists())
             self.run_job(ONE)
             self.project["title"] += " changed"
-            self.assertEqual(check_all(self.project, self.folder), result)
+            newer = check_all(self.project, self.folder)
+            self.assertNotEqual(newer.pop("revision"), result.pop("revision"))
+            self.assertEqual(newer, result)
             read.assert_not_called()
 
     def test_batch_partial_failure(self):
@@ -149,3 +151,11 @@ class ShotJobs(unittest.TestCase):
         self.assertEqual(raised.exception.code, 2)
         self.assertEqual(json.loads(out.getvalue())["counts"], {"unavailable": 1})
         self.assertNotIn("private", out.getvalue())
+
+    @unittest.skipUnless(shutil.which("node"), "Node required for revision comparison")
+    def test_editor_revision(self):
+        script = Path(__file__).resolve().parents[1] / "check.cjs"
+        raw = subprocess.check_output(["node", str(script), "--revision-json"], timeout=20)
+        fixture = json.loads(raw)
+        report = check_all(fixture["project"], self.folder)
+        self.assertEqual(report["revision"], fixture["revision"])

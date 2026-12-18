@@ -5,7 +5,7 @@ for(const [,id,val] of html.matchAll(/id="(\w+)" type="number"[^>]*value="(\d+)"
 let js=html.split('<script>')[1].split('</script>')[0]
 const saved=[]
 let replaceBoard=false,requested=0
-vm.runInNewContext(js.replace('PC_DATA_HERE',Buffer.from(JSON.stringify({gpu:['RTX 3060, 12288, 9100, 555']})).toString('base64')),{crypto:require('node:crypto').webcrypto,
+const editor=vm.runInNewContext(js.replace('PC_DATA_HERE',Buffer.from(JSON.stringify({gpu:['RTX 3060, 12288, 9100, 555']})).toString('base64'))+'\n;({revisionOf,compareBoard,editorProject})',{TextEncoder,crypto:require('node:crypto').webcrypto,
  createImageBitmap:async file=>{if(file.bad)throw Error();return {close(){}}},
  confirm:()=>{requested++;return replaceBoard},document:{getElementById:id=>els[id],createElement:()=>({click(){},children:[],appendChild(child){this.children.push(child)}})},TextDecoder,atob,isFinite,Blob:class{constructor(parts){saved.push(parts.join(''))}},URL:{createObjectURL:()=>'blob:',revokeObjectURL(){}},setTimeout:()=>{}})
 const set=(id,v)=>{els[id].value=String(v);els[id].oninput?.()},rows=()=>els.rows.innerHTML.split('<tr').length-1
@@ -288,6 +288,40 @@ async function checkJobs(){
  assert.equal(show('active'),102)
  assert.equal(show('succeeded'),51)
 }
-Promise.all([checkSummary(),checkReopen(),checkJobs()]).then(()=>console.log(process.argv.includes('--cuts-json')?JSON.stringify(cutFixture):
+let revisionFixture
+async function checkRevision(){
+ assert.match(els.jobRevision.textContent,/버전 정보 없음/)
+ set('storyTitle','한글 🎬 "테스트" \\ \x7f')
+ const project=JSON.parse(JSON.stringify(editor.editorProject()))
+ const revision=await editor.revisionOf(project)
+ revisionFixture={project,revision}
+ const ids=project.shots.map(s=>s.id)
+ const load=async(rev,unregistered=ids)=>{
+  const report={shots:ids.length,attempts:[],counts:{},unregistered,revision:rev}
+  els.jobFile.files=[{size:400,arrayBuffer:async()=>Buffer.from(JSON.stringify(report))}]
+  await els.jobFile.onchange()
+ }
+ const status=()=>els.jobRevision.textContent
+ await load(revision)
+ assert.match(status(),/버전 일치/)
+ set('storyTitle','변경')
+ await els.board.oninput({target:els.storyTitle})
+ assert.match(status(),/불일치/)
+ set('storyTitle',project.title)
+ await load(revision,ids.map(id=>id+'X'))
+ assert.match(status(),/불일치/)
+ await load(revision)
+ const pending=editor.compareBoard()
+ set('shotVisual','미적용')
+ await pending
+ assert.match(status(),/비교 보류/)
+ els.shotCancel.onclick()
+ await editor.compareBoard()
+ assert.match(status(),/버전 일치/)
+ await load('broken')
+ assert(els.jobPanel.hidden)
+}
+Promise.all([checkSummary(),checkReopen(),checkJobs()]).then(checkRevision).then(()=>console.log(
+ process.argv.includes('--revision-json')?JSON.stringify(revisionFixture):process.argv.includes('--cuts-json')?JSON.stringify(cutFixture):
  process.argv.includes('--board-json')?JSON.stringify(boardFixture):process.argv.includes('--cast-json')?JSON.stringify(castFixture):'PASS'))
  .catch(err=>{console.error(err);process.exitCode=1})
