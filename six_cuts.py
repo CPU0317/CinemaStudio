@@ -1,6 +1,7 @@
 """Offline, manually entered production measurements, separate from quality review."""
 import argparse
 import json
+import re
 from pathlib import Path
 
 from quality import CUES
@@ -24,6 +25,18 @@ def unique_keys(pairs):
 def summarize(data):
     if not isinstance(data, dict) or data.get("source") not in ("simulation", "manual"):
         raise ValueError("source")
+    if "settings" in data:
+        settings = data["settings"]
+        if (not isinstance(settings, dict)
+                or settings.keys() != {"model", "width", "height", "seconds"}
+                or not isinstance(settings["model"], str)
+                or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", settings["model"])):
+            raise ValueError("settings")
+        for field in ("width", "height", "seconds"):
+            value = settings[field]
+            limit = 60 if field == "seconds" else 16384
+            if type(value) is not int or not 1 <= value <= limit:
+                raise ValueError("settings")
     scenes = data.get("scenes")
     if not isinstance(scenes, dict) or scenes.keys() != CUES.keys():
         raise ValueError("scenes")
@@ -66,7 +79,10 @@ def summarize(data):
     total["keep_rate"] = total["kept"] / total["attempts"] if total["attempts"] else None
     missing = [scene for scene in CUES if not rows[scene]["kept"]]
     total["ms_per_kept"] = total["elapsed_ms"] / total["kept"] if not missing else None
-    return dict(source=data["source"], missing_kept=missing, scenes=rows, total=total)
+    report = dict(source=data["source"], missing_kept=missing, scenes=rows, total=total)
+    if "settings" in data:
+        report["settings"] = data["settings"].copy()
+    return report
 
 
 def main(argv=None):

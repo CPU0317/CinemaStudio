@@ -64,6 +64,13 @@
 <label>저장한 6컷 기록 이어 쓰기 (JSON, 최대 4 MiB)<input id="cutFile" type="file" accept=".json"></label>
 <small>장면별 시도 순서를 복원합니다. 불러온 뒤 새로 추가한 시도만 취소할 수 있습니다.</small>
 <p id="cutFileInfo" role="status"></p>
+<small>생성 조건은 첫 시도 전에 모두 입력하거나 모두 비워 두세요. 기록이 있는 동안 고정됩니다. 파일 경로 대신 모델 별칭을 사용하세요.</small>
+<div class="grid">
+<label>모델 별칭 (영문·숫자로 시작, 점·밑줄·하이픈 포함 64자 이내)<input id="cutModel" autocomplete="off"></label>
+<label>생성한 컷 길이 (초)<input id="cutSeconds" type="number" min="1" max="60" autocomplete="off"></label>
+<label>가로 (px)<input id="cutWidth" type="number" min="1" max="16384" autocomplete="off"></label>
+<label>세로 (px)<input id="cutHeight" type="number" min="1" max="16384" autocomplete="off"></label>
+</div>
 <div class="grid">
 <label>기록 구분<select id="cutSource" autocomplete="off"><option value="simulation">모의 기록</option><option value="manual">실측값 수기 입력</option></select></label>
 <label>장면<select id="cutScene">
@@ -170,7 +177,7 @@ const ids=['mins','clip','secs','tries','hours','reserve'],names=['완성 분량
 // 생성 속도 기준: example(외부 예시) · manual(직접 입력) · measured(재시도 포함 실측 평균)
 let basis='example',measured=null,report='';
 function basisText(){
-if(measured?.cutMs)return '생성 속도 기준: 6컷 수기 기록 · '+measured.cutMs+' ms / '+measured.kept+'컷 채택 · 컷 '+measured.clip+'초 · 재시도 포함, 초 단위 올림 · 시도 횟수 1 고정';
+if(measured?.cutMs)return settingsLabel(measured.settings)+' · 생성 속도 기준: 6컷 수기 기록 · '+measured.cutMs+' ms / '+measured.kept+'컷 채택 · 컷 '+measured.clip+'초 · 재시도 포함, 초 단위 올림 · 시도 횟수 1 고정';
 if(basis==='measured')return '생성 속도 기준: 실측 평균 · '+measured.elapsed+'분 동안 '+measured.kept+'컷 채택 · 컷 '+measured.clip+'초 · 재시도 포함이므로 시도 횟수 1 고정';
 return basis==='manual'?'생성 속도 기준: 직접 입력 · 실측 전 가정':'생성 속도 기준: 외부 예시(1280×704) · 실측 전 가정'}
 function calc(){
@@ -355,11 +362,29 @@ const cutNames={harbor:'항구',forest:'숲',portrait:'인물',lake:'호수',rip
 const cutEntries=[],cutFields=['cutTime','cutVRAM','cutRAM'];
 const cutLimit=4*1024*1024;
 let cutSource=null,cutBase=0,cutRead=0;
+const settingIds={model:'cutModel',width:'cutWidth',height:'cutHeight',seconds:'cutSeconds'};
+let cutSettings=null;
+function validSettings(s){
+ const integer=(n,max)=>Number.isInteger(n)&&n>=1&&n<=max;
+ return s&&typeof s.model==='string'&&/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(s.model)&&
+  integer(s.width,16384)&&integer(s.height,16384)&&integer(s.seconds,60);
+}
+function settingsLabel(s){
+ if(s&&!validSettings(s))return '생성 조건 입력 중';
+ return s?s.model+' · '+s.width+'×'+s.height+' · '+s.seconds+'초':'생성 조건 미기록';
+}
+function readSettings(){
+ const fields=Object.entries(settingIds);
+ if(fields.every(([,id])=>!$(id).value&&!$(id).validity.badInput))return null;
+ return Object.fromEntries(fields.map(([k,id])=>[k,k==='model'?$(id).value:Number($(id).value)]));
+}
 function parseCutLog(raw){
  const data=JSON.parse(raw),names=Object.keys(cutNames),entries=[];
  const exact=(obj,keys)=>obj&&typeof obj==='object'&&!Array.isArray(obj)&&
   Object.keys(obj).length===keys.length&&keys.every(k=>Object.hasOwn(obj,k));
- if(!exact(data,['source','scenes'])||!['manual','simulation'].includes(data.source)||
+ const configured=Object.hasOwn(data,'settings');
+ if(configured&&(!exact(data.settings,Object.keys(settingIds))||!validSettings(data.settings)))throw Error();
+ if(!exact(data,configured?['source','scenes','settings']:['source','scenes'])||!['manual','simulation'].includes(data.source)||
     !exact(data.scenes,names))throw Error();
  const fields=['elapsed_ms','peak_vram_mib','peak_ram_mib','outcome','consistency'];
  let size=0,total=0;
@@ -379,8 +404,8 @@ function parseCutLog(raw){
   }
  }
  const keys=raw.replace(/"(?:[^"\\]|\\.)*"/g,'').split(':').length-1;
- if(keys!==2+names.length+size*fields.length||!entries.length)throw Error();
- return {source:data.source,entries};
+ if(keys!==2+(configured?5:0)+names.length+size*fields.length||!entries.length)throw Error();
+ return {source:data.source,entries,settings:data.settings??null};
 }
 $('cutFile').onchange=async function(){
  const token=++cutRead,file=this.files[0],info=$('cutFileInfo');
@@ -396,16 +421,20 @@ $('cutFile').onchange=async function(){
   if(token===cutRead)info.textContent='불러오지 못했습니다. 파일 크기와 6컷 시도 기록을 확인하세요.';
   return;
  }
- const occupied=cutEntries.length||memoryReport||memoryApplied||$('cutResult').value||
+ const occupied=cutEntries.length||readSettings()||memoryReport||memoryApplied||$('cutResult').value||
   cutFields.some(k=>$(k).value||$(k).validity.badInput);
  const label=log.source==='simulation'?'모의':'수기';
- if(occupied&&!confirm('현재 기록과 입력 중인 내용을 '+label+' 기록 '+log.entries.length+'건으로 교체할까요?'))return;
+ const current=cutEntries.length?cutSettings:readSettings();
+ const change=settingsLabel(current)===settingsLabel(log.settings)?'':'생성 조건 변경 · '+settingsLabel(current)+' → '+settingsLabel(log.settings)+'\n';
+ if(occupied&&!confirm(change+'현재 기록과 입력 중인 내용을 '+label+' 기록 '+log.entries.length+'건으로 교체할까요?'))return;
  memoryRead++;
  memoryReport=null;
  $('memoryInfo').textContent='';
  cutEntries.length=0;
  for(const entry of log.entries)cutEntries.push(entry);
  cutBase=cutEntries.length;
+ cutSettings=log.settings;
+ for(const [key,id] of Object.entries(settingIds))$(id).value=String(cutSettings?.[key]??'');
  cutSource=$('cutSource').value=log.source;
  for(const id of [...cutFields,'cutResult'])$(id).value='';
  lockMemory(false);
@@ -507,7 +536,7 @@ function renderCutComparison(){
   t.ram=Math.max(t.ram,item.peak_ram_mib);
  }
  const source=cutEntries.length?(cutSource==='manual'?'수기':'모의'):'기록 없음';
- $('cutCaption').textContent='장면별 비교 · '+source;
+ $('cutCaption').textContent='장면별 비교 · '+source+(cutEntries.length?' · '+settingsLabel(cutSettings):'');
  // Only fixed scene names and calculated numbers enter this table.
  $('cutRows').innerHTML=Array.from(totals,([scene,t])=>{
   const rate=t.count?(100*t.kept/t.count).toFixed(1)+'%':'—';
@@ -534,8 +563,11 @@ $('cutEstimate').onclick=()=>{
  if(seconds<1||seconds>86400){
   info.textContent='적용 가능한 채택 컷당 평균은 1~86400초입니다.';return;
  }
- if(!confirm('모든 시도가 같은 모델과 설정으로 만든 '+clip+'초 컷이며 실제 측정한 기록인가요? 실패와 미채택을 포함한 평균으로 기존 생성 속도를 바꿉니다.'))return;
- applyAverage({cutMs:ms,kept,clip},seconds);
+ if(cutSettings&&cutSettings.seconds!==clip){
+  info.textContent='기록은 '+cutSettings.seconds+'초입니다. 제작 조건의 한 컷 길이를 맞춰 주세요.';return;
+ }
+ if(!confirm(settingsLabel(cutSettings)+' · 모든 시도가 같은 모델과 설정으로 만든 '+clip+'초 컷이며 실제 측정한 기록인가요? 실패와 미채택을 포함한 평균으로 기존 생성 속도를 바꿉니다.'))return;
+ applyAverage({cutMs:ms,kept,clip,settings:cutSettings},seconds);
  info.textContent='제작 시간표에 적용했습니다. 채택 컷당 '+Math.ceil(seconds)+'초 (재시도 포함, 올림) · 영상 품질은 별도 검수하세요.';
 };
 function renderCuts(changed=true){
@@ -547,6 +579,8 @@ function renderCuts(changed=true){
  renderCutComparison();
  const n=cutEntries.length,{kept,missing,ms}=cutSample();
  $('cutEstimate').disabled=cutSource!=='manual'||missing.length>0;
+ if(!n)cutSettings=null;
+ for(const id of Object.values(settingIds))$(id).disabled=n>0;
  $('cutSource').disabled=n>0;
  $('cutUndo').disabled=n<=cutBase;
  $('cutSave').disabled=!n;
@@ -572,7 +606,17 @@ $('cutAdd').onclick=()=>{
  if(!Number.isSafeInteger(cutEntries.reduce((sum,e)=>sum+e.item.elapsed_ms,values[0]))){
   $('cutInfo').textContent='누적 시간이 정확히 표시할 수 있는 범위를 넘습니다.';return;
  }
- if(!cutEntries.length)cutSource=$('cutSource').value;
+ const settings=readSettings();
+ if(settings&&!validSettings(settings)){
+  $('cutInfo').textContent='모델 별칭과 가로·세로(1~16384), 컷 길이(1~60초)를 모두 확인하세요.';return;
+ }
+ if(cutEntries.length&&settingsLabel(settings)!==settingsLabel(cutSettings)){
+  $('cutInfo').textContent='기존 기록과 생성 조건이 다릅니다.';return;
+ }
+ if(!cutEntries.length){
+  cutSource=$('cutSource').value;
+  cutSettings=settings;
+ }
  const [elapsed_ms,peak_vram_mib,peak_ram_mib]=values;
  const entry={scene,item:{elapsed_ms,peak_vram_mib,peak_ram_mib,
   outcome:result==='mismatch'?'rejected':result,
@@ -592,8 +636,9 @@ $('cutUndo').onclick=()=>{if(!memoryApplied&&cutEntries.length>cutBase){cutEntri
 function cutJSON(entries,indent=true){
  const scenes=Object.fromEntries(Object.keys(cutNames).map(k=>[k,[]]));
  for(const {scene,item} of entries)scenes[scene].push(item);
- // Only fixed ASCII names, numbers and flags are exported.
+ // The model alias is ASCII too, so JSON length equals its UTF-8 byte count.
  const log={source:cutSource,scenes};
+ if(cutSettings)log.settings=cutSettings;
  if(!indent)return JSON.stringify(log);
  const pretty=JSON.stringify(log,null,2);
  return pretty.length<=cutLimit?pretty:JSON.stringify(log);

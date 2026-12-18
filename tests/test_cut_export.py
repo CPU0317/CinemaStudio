@@ -47,3 +47,17 @@ class CutExport(unittest.TestCase):
         self.assertEqual(report["total"]["kept"], 6)
         self.assertEqual([row["outcome"] for row in log["scenes"]["forest"]],
                          ["failed", "rejected", "kept", "rejected"])
+
+    @unittest.skipUnless(shutil.which("node"), "Node is required for the UI fixture")
+    def test_settings_roundtrip(self):
+        check = Path(__file__).resolve().parents[1] / "check.cjs"
+        raw = subprocess.check_output(["node", str(check), "--settings-json"], timeout=20)
+        log = json.loads(raw, object_pairs_hook=unique_keys)
+        report = summarize(log)
+        self.assertEqual(report["total"]["attempts"], 10)
+        self.assertEqual(report["settings"], {
+            "model": "Model_A-1", "width": 1280, "height": 704, "seconds": 5})
+        for patch in ({"width": True}, {"height": 0}, {"seconds": 61},
+                      {"model": "../path"}, {"extra": 1}):
+            with self.subTest(patch=patch), self.assertRaises(ValueError):
+                summarize(dict(log, settings={**log["settings"], **patch}))
