@@ -28,10 +28,14 @@ def summarize(data):
     if "settings" in data:
         settings = data["settings"]
         if (not isinstance(settings, dict)
-                or settings.keys() != {"model", "width", "height", "seconds"}
+                or settings.keys() - {"frames"} != {"model", "width", "height", "seconds"}
                 or not isinstance(settings["model"], str)
                 or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", settings["model"])):
             raise ValueError("settings")
+        if "frames" in settings:
+            frames = settings["frames"]
+            if type(frames) is not int or not 1 <= frames <= 2**53 - 1:
+                raise ValueError("settings")
         for field in ("width", "height", "seconds"):
             value = settings[field]
             limit = 60 if field == "seconds" else 16384
