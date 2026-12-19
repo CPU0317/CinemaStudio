@@ -61,3 +61,14 @@ class CutExport(unittest.TestCase):
                       {"model": "../path"}, {"extra": 1}):
             with self.subTest(patch=patch), self.assertRaises(ValueError):
                 summarize(dict(log, settings={**log["settings"], **patch}))
+
+    @unittest.skipUnless(shutil.which("node"), "Node is required for the UI fixture")
+    def test_optional_frame_count(self):
+        check = Path(__file__).resolve().parents[1] / "check.cjs"
+        raw = subprocess.check_output(["node", str(check), "--frames-json"], timeout=20)
+        log = json.loads(raw, object_pairs_hook=unique_keys)
+        self.assertEqual(summarize(log)["settings"]["frames"], 121)
+        for value in (True, 0, -1, None, 1.5, "121", 2**53):
+            log["settings"]["frames"] = value
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                summarize(log)

@@ -93,6 +93,8 @@ function checkCuts(){
  add('forest','failed');assert(els.cutSource.disabled)
  assert.equal(exportLog().scenes.forest[0].consistency,null)
  els.cutUndo.onclick();assert(!els.cutSource.disabled);assert(els.cutSave.disabled)
+ set('cutFrames',81);add('forest','failed');assert(els.cutSave.disabled)
+ set('cutFrames','')
  set('cutModel','Test-1.0')
  add('forest','failed');assert(els.cutSave.disabled)
  set('cutWidth',1280);set('cutHeight',704);set('cutSeconds',5)
@@ -101,6 +103,9 @@ function checkCuts(){
  set('cutWidth',640);add('forest','kept')
  assert.equal(exportLog().scenes.forest.length,1)
  els.cutUndo.onclick();assert(!els.cutModel.disabled)
+ set('cutWidth',1280);set('cutFrames',121);add('forest','kept')
+ assert(els.cutFrames.disabled);assert.equal(exportLog().settings.frames,121)
+ els.cutUndo.onclick();assert(!els.cutFrames.disabled);set('cutFrames','')
  for(const k of ['cutModel','cutWidth','cutHeight','cutSeconds'])set(k,'')
  set('cutSource','simulation')
  add('forest','failed',2000);add('forest','mismatch');add('lake','rejected')
@@ -378,7 +383,7 @@ async function checkMemory(){
  assert(els.cutUndo.disabled)
  els.memoryClear.onclick()
 }
-let resumedFixture,settingsFixture
+let resumedFixture,settingsFixture,frameFixture
 async function checkResume(){
  const file=els.cutFile
  const choose=(text,size=512)=>{file.files=[{size,text}];return file.onchange()}
@@ -511,7 +516,22 @@ async function checkCutHistory(){
  assert(display().includes('모의 · 1280×704 · 같은 해상도 2 / 3그룹'))
  assert(display().includes('121프레임')&&display().includes('81프레임'))
  assert(els.cutEstimate.disabled)
+ const withFrames=frames=>({...settingsFixture,settings:{...settingsFixture.settings,frames}})
+ await load(withFrames(121))
+ assert(display().includes('그중 121프레임 1그룹')&&!display().includes('81프레임'))
+ for(const invalid of [true,0,null,-1,1.5,'121',Number.MAX_SAFE_INTEGER+1]){
+  await load(withFrames(invalid))
+  assert(els.cutFileInfo.textContent.includes('못했습니다'))
+  assert.equal(els.cutFrames.value,'121')
+ }
+ els.cutSave.onclick()
+ frameFixture=JSON.parse(saved.at(-1))
+ assert.deepEqual(frameFixture,withFrames(121))
+ await load(withFrames(99))
+ assert(display().includes('그중 99프레임 0그룹')&&!display().includes('성공 2건'))
  await load(settingsFixture)
+ assert.equal(els.cutFrames.value,'')
+ assert(display().includes('81프레임')&&display().includes('121프레임'))
  assert(display().includes('수기'))
  const before=[els.secs.value,els.tries.value,els.basis.textContent]
  await show({...report,groups:[{...row,height:720}]})
@@ -533,6 +553,7 @@ async function checkCutHistory(){
 }
 Promise.all([checkSummary(),checkReopen(),checkJobs()]).then(checkRevision).then(checkMemory).then(checkResume).then(checkCutHistory).then(comparison=>console.log(
  process.argv.includes('--compare-json')?comparison:
+ process.argv.includes('--frames-json')?JSON.stringify(frameFixture):
  process.argv.includes('--settings-json')?JSON.stringify(settingsFixture):
  process.argv.includes('--resumed-json')?JSON.stringify(resumedFixture):
  process.argv.includes('--memory-json')?JSON.stringify(memoryFixture):

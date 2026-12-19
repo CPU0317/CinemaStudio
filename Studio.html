@@ -65,12 +65,13 @@
 <label>저장한 6컷 기록 이어 쓰기 (JSON, 최대 4 MiB)<input id="cutFile" type="file" accept=".json"></label>
 <small>장면별 시도 순서를 복원합니다. 불러온 뒤 새로 추가한 시도만 취소할 수 있습니다.</small>
 <p id="cutFileInfo" role="status"></p>
-<small>생성 조건은 첫 시도 전에 모두 입력하거나 모두 비워 두세요. 기록이 있는 동안 고정됩니다. 파일 경로 대신 모델 별칭을 사용하세요.</small>
+<small>첫 시도 전에 모델 별칭·컷 길이·해상도를 함께 입력하거나 모두 비워 두세요. 프레임 수는 생성 조건을 입력할 때 선택 사항입니다. 기록이 있는 동안 고정됩니다. 파일 경로 대신 모델 별칭을 사용하세요.</small>
 <div class="grid">
 <label>모델 별칭 (영문·숫자로 시작, 점·밑줄·하이픈 포함 64자 이내)<input id="cutModel" autocomplete="off"></label>
 <label>생성한 컷 길이 (초)<input id="cutSeconds" type="number" min="1" max="60" autocomplete="off"></label>
 <label>가로 (px)<input id="cutWidth" type="number" min="1" max="16384" autocomplete="off"></label>
 <label>세로 (px)<input id="cutHeight" type="number" min="1" max="16384" autocomplete="off"></label>
+<label>생성 프레임 수 (선택, 보간 전)<input id="cutFrames" type="number" min="1" step="1" autocomplete="off"></label>
 </div>
 <p id="cutHistory" role="status"></p>
 <div class="grid">
@@ -251,10 +252,12 @@ function compareCutHistory(){
   view.textContent=cutEntries.length?'생성 조건이 없는 기록이라 대조할 수 없습니다.':'생성 조건을 모두 입력하면 이력과 해상도를 대조합니다.';
   return;
  }
- const {width,height}=settings;
- const matches=historyGroups.filter(g=>g.width===width&&g.height===height);
+ const {width,height,frames}=settings;
+ const sameSize=historyGroups.filter(g=>g.width===width&&g.height===height);
+ const matches=frames?sameSize.filter(g=>g.frames===frames):sameSize;
  const source=cutEntries.length?(cutSource==='manual'?'수기':'모의'):'입력 중';
- const title=source+' · '+width+'×'+height+' · 같은 해상도 '+matches.length+' / '+historyGroups.length+'그룹';
+ const title=source+' · '+width+'×'+height+' · 같은 해상도 '+sameSize.length+' / '+historyGroups.length+'그룹'+
+  (frames?' · 그중 '+frames+'프레임 '+matches.length+'그룹':'');
  const rows=matches.slice(0,10).map(g=>g.model+' · '+g.frames+'프레임 · 성공 '+g.count+'건');
  if(matches.length>10)rows.push('외 '+(matches.length-10)+'그룹 · 전체 목록은 05에서 확인하세요.');
  view.textContent=[title,...rows,'모델 번호는 요약 파일 안에서만 유효합니다. 모델과 컷 길이는 직접 확인하세요.'].join('\n');
@@ -387,20 +390,22 @@ const cutNames={harbor:'항구',forest:'숲',portrait:'인물',lake:'호수',rip
 const cutEntries=[],cutFields=['cutTime','cutVRAM','cutRAM'];
 const cutLimit=4*1024*1024;
 let cutSource=null,cutBase=0,cutRead=0;
-const settingIds={model:'cutModel',width:'cutWidth',height:'cutHeight',seconds:'cutSeconds'};
+const settingIds={model:'cutModel',width:'cutWidth',height:'cutHeight',seconds:'cutSeconds',frames:'cutFrames'};
 let cutSettings=null;
 for(const id of Object.values(settingIds))$(id).oninput=compareCutHistory;
 function validSettings(s){
  const integer=(n,max)=>Number.isInteger(n)&&n>=1&&n<=max;
  return s&&typeof s.model==='string'&&/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(s.model)&&
-  integer(s.width,16384)&&integer(s.height,16384)&&integer(s.seconds,60);
+  integer(s.width,16384)&&integer(s.height,16384)&&integer(s.seconds,60)&&
+  (!Object.hasOwn(s,'frames')||integer(s.frames,Number.MAX_SAFE_INTEGER));
 }
 function settingsLabel(s){
  if(s&&!validSettings(s))return '생성 조건 입력 중';
- return s?s.model+' · '+s.width+'×'+s.height+' · '+s.seconds+'초':'생성 조건 미기록';
+ return s?s.model+' · '+s.width+'×'+s.height+' · '+s.seconds+'초'+(s.frames?' · '+s.frames+'프레임':''):'생성 조건 미기록';
 }
 function readSettings(){
- const fields=Object.entries(settingIds);
+ const fields=Object.entries(settingIds).filter(([key,id])=>
+  key!=='frames'||$(id).value!==''||$(id).validity.badInput);
  if(fields.every(([,id])=>!$(id).value&&!$(id).validity.badInput))return null;
  return Object.fromEntries(fields.map(([k,id])=>[k,k==='model'?$(id).value:Number($(id).value)]));
 }
@@ -409,7 +414,8 @@ function parseCutLog(raw){
  const exact=(obj,keys)=>obj&&typeof obj==='object'&&!Array.isArray(obj)&&
   Object.keys(obj).length===keys.length&&keys.every(k=>Object.hasOwn(obj,k));
  const configured=Object.hasOwn(data,'settings');
- if(configured&&(!exact(data.settings,Object.keys(settingIds))||!validSettings(data.settings)))throw Error();
+ const keysForSettings=Object.keys(settingIds).filter(k=>k!=='frames'||Object.hasOwn(data.settings??{},k));
+ if(configured&&(!exact(data.settings,keysForSettings)||!validSettings(data.settings)))throw Error();
  if(!exact(data,configured?['source','scenes','settings']:['source','scenes'])||!['manual','simulation'].includes(data.source)||
     !exact(data.scenes,names))throw Error();
  const fields=['elapsed_ms','peak_vram_mib','peak_ram_mib','outcome','consistency'];
@@ -430,7 +436,7 @@ function parseCutLog(raw){
   }
  }
  const keys=raw.replace(/"(?:[^"\\]|\\.)*"/g,'').split(':').length-1;
- if(keys!==2+(configured?5:0)+names.length+size*fields.length||!entries.length)throw Error();
+ if(keys!==2+(configured?1+keysForSettings.length:0)+names.length+size*fields.length||!entries.length)throw Error();
  return {source:data.source,entries,settings:data.settings??null};
 }
 $('cutFile').onchange=async function(){
@@ -635,7 +641,7 @@ $('cutAdd').onclick=()=>{
  }
  const settings=readSettings();
  if(settings&&!validSettings(settings)){
-  $('cutInfo').textContent='모델 별칭과 가로·세로(1~16384), 컷 길이(1~60초)를 모두 확인하세요.';return;
+  $('cutInfo').textContent='모델 별칭과 가로·세로(1~16384), 컷 길이(1~60초)를 확인하세요. 선택한 프레임 수는 양의 정수여야 합니다.';return;
  }
  if(cutEntries.length&&settingsLabel(settings)!==settingsLabel(cutSettings)){
   $('cutInfo').textContent='기존 기록과 생성 조건이 다릅니다.';return;
