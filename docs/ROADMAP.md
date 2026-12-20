@@ -194,3 +194,8 @@ check-all 결과에 작업 등록과 동일한 콘티 SHA-256을 revision으로 
 화면 06에서 모델 별칭·해상도·컷 길이와 함께 보간 전 생성 프레임 수를 선택 입력한다. 첫 시도 후 고정하며 저장 JSON, Python 요약 및 시간표의 조건에 표시한다. 05 요약에서 같은 해상도 그룹 수와 그중 프레임 수까지 같은 그룹 수를 구분한다. 프레임 수가 없는 기존 파일은 해상도만 대조한다. 같은 프레임 수만으로 모델·FPS·재생 시간 일치를 판정하지 않는다.
 
 2026-12-20 예약 검증. 이전 #30 develop push 50387701730 전 단계 성공. node check.cjs, python -m unittest discover -s tests 79개, 컷 관련 17개와 이력 관련 14개 재실행 통과. 합성 81·121프레임 분리, 일치 그룹 없음, 잘못된 값 거부와 기존 설정 복원, Python 재확인을 검증했다. 실제 Windows·ComfyUI·GPU·영상 품질은 미검증이다. 다음은 이력에서 동일 해상도와 프레임 수에 해당하는 성공 시간 중앙값을 6컷 비교란에 표시하는 작업이다.
+
+## M0 Start.cmd 실행 정리 (Claude)
+Start.cmd는 ASCII로 두고 PowerShell 작업을 BOM이 있는 UTF-8 start.ps1로 옮겼다. 압축 안에서 실행, Studio.html 누락, 쓰기 권한 없음, 브라우저 열기 실패에 한국어 안내를 남기고 창을 멈춘다. CPU·메모리·C 드라이브·GPU를 항목별로 읽어 일부가 실패해도 화면을 연다. nvidia-smi가 System32에 없으면 PATH에서 찾는다. MyStudio.html의 PC 정보 형식은 바꾸지 않았다. .gitattributes로 .cmd·.ps1의 줄바꿈 변환을 막았다.
+
+2026-12-20 검증. node check.cjs 통과, python -m unittest discover -s tests 85개 통과(실행 도우미 형식 검사 6개 추가). 이 환경에는 PowerShell이 없어 start.ps1을 실제로 실행하지 못했다. Windows 11 실기기 실행과 각 오류 안내 표시는 미검증이다. develop CI는 12-19부터 GitHub 계정 결제 문제로 작업이 시작되지 않아 확인하지 못했다.
