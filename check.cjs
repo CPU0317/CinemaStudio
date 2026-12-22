@@ -55,10 +55,16 @@ async function checkSummary(){
  const initial=estimate()
  await show({groups:[row],excluded})
  for(const part of ['실패 2건','캐시 1건','M1 · 832×480','81프레임','중앙값 2.5435초'])assert(view.textContent.includes(part))
+ assert(!view.textContent.split('\n')[1].includes('실패'))
+ await show({groups:[{...row,failed:1,cached:0},{...row,frames:49,count:0,median_seconds:null,failed:1,cached:1}],excluded})
+ assert(view.textContent.includes('81프레임 · 성공 2건 · 중앙값 2.5435초 · 실패 1건 · 캐시 0건'))
+ assert(view.textContent.includes('49프레임 · 성공 0건 · 중앙값 없음 · 실패 1건 · 캐시 1건'))
  await show({groups:[],excluded})
  assert(view.textContent.includes('없습니다'))
  for(const obj of [{},{groups:[row],excluded:{...excluded,cached:-1}},
-    ...[{model:'<private>'},{count:0},{height:1.2},{median_seconds:null}].map(change=>({groups:[{...row,...change}],excluded}))]){
+    ...[{model:'<private>'},{count:0},{height:1.2},{median_seconds:null},{failed:1},{cached:1},{failed:-1,cached:0},{failed:0,cached:'1'},
+     {failed:3,cached:0},{failed:0,cached:2},{count:0,median_seconds:null},{count:0,median_seconds:null,failed:0,cached:0},
+     {count:0,failed:1,cached:0}].map(change=>({groups:[{...row,...change}],excluded}))]){
   await show(obj);assert(view.textContent.includes('--videos'));assert(!view.textContent.includes('private'))
  }
  await loadFile(async()=>'{')
@@ -509,16 +515,20 @@ async function checkCutHistory(){
  }
  const row={width:1280,height:704,model:'M1',frames:121,count:2,median_seconds:3}
  const excluded={failed:0,cached:1,invalid:0,unknown:0,image:0,incomplete:0}
- const report={excluded,groups:[row,{...row,frames:81},{...row,width:704,height:1280}]}
+ const report={excluded,groups:[row,{...row,frames:81,median_seconds:2.5435},{...row,width:704,height:1280,median_seconds:99}]}
  await show(report)
  assert(display().includes('조건이 없는'))
  await load({...settingsFixture,source:'simulation'})
  assert(display().includes('모의 · 1280×704 · 같은 해상도 2 / 3그룹'))
  assert(display().includes('121프레임')&&display().includes('81프레임'))
  assert(els.cutEstimate.disabled)
+ assert(display().includes('81프레임 · 성공 2건 · 중앙값 2.5435초'))
+ assert(!display().includes('99초'))
  const withFrames=frames=>({...settingsFixture,settings:{...settingsFixture.settings,frames}})
  await load(withFrames(121))
  assert(display().includes('그중 121프레임 1그룹')&&!display().includes('81프레임'))
+ assert(display().includes('121프레임 · 성공 2건 · 중앙값 3초'))
+ assert(!display().includes('2.5435초'))
  for(const invalid of [true,0,null,-1,1.5,'121',Number.MAX_SAFE_INTEGER+1]){
   await load(withFrames(invalid))
   assert(els.cutFileInfo.textContent.includes('못했습니다'))
@@ -529,6 +539,7 @@ async function checkCutHistory(){
  assert.deepEqual(frameFixture,withFrames(121))
  await load(withFrames(99))
  assert(display().includes('그중 99프레임 0그룹')&&!display().includes('성공 2건'))
+ assert(!display().includes('중앙값'))
  await load(settingsFixture)
  assert.equal(els.cutFrames.value,'')
  assert(display().includes('81프레임')&&display().includes('121프레임'))
@@ -539,6 +550,8 @@ async function checkCutHistory(){
  await show({...report,groups:[]});assert(display().includes('없습니다'))
  await show({...report,groups:Array.from({length:12},(_,i)=>({...row,frames:i+1}))})
  assert(display().includes('외 2그룹')&&!display().includes('11프레임'))
+ await show({excluded:{...excluded,failed:1},groups:[{...row,failed:1,cached:1}]})
+ assert(display().includes('121프레임 · 성공 2건 · 중앙값 3초 · 실패 1건 · 캐시 1건'))
  let finish
  const older=choose(()=>new Promise(resolve=>{finish=resolve}))
  assert(!display().includes('프레임'))

@@ -56,7 +56,7 @@
 <p>프로그램 폴더의 Windows 명령 프롬프트에서 아래 명령을 실행한 뒤 요약 파일을 선택하세요.</p>
 <code>python history.py --local --videos &gt; history-summary.json</code>
 <label>영상 요약 파일 (JSON, 최대 1 MiB · 5,000개 그룹)<input id="summaryFile" type="file" accept=".json"></label>
-<small>모델 번호는 파일 안에서만 유효합니다. 성공 시간 중앙값에는 실패와 캐시가 빠지므로 위 계산기의 실측 평균에 자동 적용하지 않습니다.</small>
+<small>모델 번호는 파일 안에서만 유효합니다. 성공 시간 중앙값에는 실패와 캐시가 빠지므로 위 계산기의 실측 평균에 자동 적용하지 않습니다. 그룹별 실패·캐시는 조건을 확인한 작업만 세므로 전체 제외 내역보다 적을 수 있습니다.</small>
 <p id="summaryText" role="status"></p>
 </article>
 <article id="cuts">
@@ -226,6 +226,10 @@ function applyAverage(sample,seconds){
  calc();
 }
 $('save').onclick=()=>{if(!report)return;const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+report],{type:'text/plain;charset=utf-8'}));a.download='Studio-estimate.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+function historyTiming({frames,count,median_seconds:secs,failed,cached}){
+ return frames+'프레임 · 성공 '+count+'건 · 중앙값 '+(count?Number(secs.toFixed(4))+'초':'없음')+
+  (failed===undefined?'':' · 실패 '+failed+'건 · 캐시 '+cached+'건');
+}
 function formatSummary({groups,excluded}){
  const labels={failed:'실패',cached:'캐시',incomplete:'미완료',invalid:'형식 오류',image:'이미지',unknown:'미분류'};
  const positive=v=>Number.isSafeInteger(v)&&v>0;
@@ -235,18 +239,27 @@ function formatSummary({groups,excluded}){
   if(!Number.isSafeInteger(n)||n<0)throw Error();
   return label+' '+n+'건';
  });
- const rows=groups.map(({model,width,height,frames,count,median_seconds:secs})=>{
+ const whole=v=>Number.isSafeInteger(v)&&v>=0;
+ const sums={failed:0,cached:0};
+ const rows=groups.map(group=>{
+  const {model,width,height,frames,count,median_seconds:secs,failed,cached}=group;
   if(typeof model!=='string'||!/^M[1-9][0-9]*$/.test(model)||
-     ![width,height,frames,count].every(positive)||!Number.isFinite(secs)||secs<0.001)throw Error();
-  return model+' · '+width+'×'+height+' · '+frames+'프레임 · 성공 '+count+'건 · 중앙값 '+Number(secs.toFixed(4))+'초';
+     ![width,height,frames].every(positive)||!whole(count))throw Error();
+  // 이전 요약 파일에는 그룹별 실패·캐시 건수가 없다
+  const counted=failed!==undefined||cached!==undefined;
+  if(counted&&![failed,cached].every(whole))throw Error();
+  if(count?!Number.isFinite(secs)||secs<0.001:secs!==null||!counted||failed+cached===0)throw Error();
+  if(counted){sums.failed+=failed;sums.cached+=cached}
+  return model+' · '+width+'×'+height+' · '+historyTiming(group);
  });
+ if(sums.failed>excluded.failed||sums.cached>excluded.cached)throw Error();
  return ['전체 제외 내역　'+counts.join(' · '),...(rows.length?rows:['집계 가능한 영상이 없습니다.'])].join('\n');
 }
 let selection=0,historyGroups=null;
 function compareCutHistory(){
  const view=$('cutHistory');
  if(!historyGroups){view.textContent='해상도 대조를 위해 05에서 영상 요약을 여세요.';return}
- if(!historyGroups.length){view.textContent='영상 요약에 대조할 성공 그룹이 없습니다.';return}
+ if(!historyGroups.length){view.textContent='영상 요약에 대조할 영상 그룹이 없습니다.';return}
  const settings=cutEntries.length?cutSettings:readSettings();
  if(!validSettings(settings)){
   view.textContent=cutEntries.length?'생성 조건이 없는 기록이라 대조할 수 없습니다.':'생성 조건을 모두 입력하면 이력과 해상도를 대조합니다.';
@@ -258,8 +271,9 @@ function compareCutHistory(){
  const source=cutEntries.length?(cutSource==='manual'?'수기':'모의'):'입력 중';
  const title=source+' · '+width+'×'+height+' · 같은 해상도 '+sameSize.length+' / '+historyGroups.length+'그룹'+
   (frames?' · 그중 '+frames+'프레임 '+matches.length+'그룹':'');
- const rows=matches.slice(0,10).map(g=>g.model+' · '+g.frames+'프레임 · 성공 '+g.count+'건');
+ const rows=matches.slice(0,10).map(g=>g.model+' · '+historyTiming(g));
  if(matches.length>10)rows.push('외 '+(matches.length-10)+'그룹 · 전체 목록은 05에서 확인하세요.');
+ if(matches.length)rows.push('중앙값은 실패·캐시를 제외한 성공 작업 기준입니다. 제작 시간표에는 반영하지 않습니다.');
  view.textContent=[title,...rows,'모델 번호는 요약 파일 안에서만 유효합니다. 모델과 컷 길이는 직접 확인하세요.'].join('\n');
 }
 $('summaryFile').onchange=async function(){
@@ -274,7 +288,8 @@ $('summaryFile').onchange=async function(){
   if(current!==selection)return;
   const summary=JSON.parse(raw);
   view.textContent=formatSummary(summary);
-  historyGroups=summary.groups.map(({model,width,height,frames,count})=>({model,width,height,frames,count}));
+  historyGroups=summary.groups.map(({model,width,height,frames,count,median_seconds,failed,cached})=>
+   ({model,width,height,frames,count,median_seconds,failed,cached}));
   compareCutHistory();
  }catch{
   if(current===selection)view.textContent='영상 요약 파일을 읽지 못했습니다. --videos 출력과 그룹 수를 확인하세요.';

@@ -44,12 +44,19 @@ VIDEO_SHAPES = {"EmptyLTXVLatentVideo", "EmptyHunyuanLatentVideo",
                 "WanImageToVideo", "LTXVImgToVideo", "EmptyMochiLatentVideo"}
 
 
-def classify(entry):
-    """Only follow graph edges feeding the executed video output."""
+def classify(entry, requested=False):
+    """Only follow graph edges feeding the video output.
+
+    Failed or cached runs may lack executed outputs, so requested=True
+    prefers the output nodes ComfyUI recorded when the job was queued.
+    """
     try:
         graph = entry["prompt"][2]
-        outputs = [graph[str(k)]["class_type"] for k in entry["outputs"]]
-        roots = [str(k) for k in entry["outputs"]
+        targets = entry["outputs"]
+        if requested and len(entry["prompt"]) > 4:
+            targets = entry["prompt"][4]
+        outputs = [graph[str(k)]["class_type"] for k in targets]
+        roots = [str(k) for k in targets
                  if graph[str(k)]["class_type"] in VIDEO_OUTPUTS]
         if not roots:
             return "image" if "SaveImage" in outputs else "unknown"
@@ -89,23 +96,33 @@ def video_report(data):
     if not isinstance(data, dict):
         raise ValueError("Expected a ComfyUI history object")
     groups, aliases = {}, {}
+
+    def group(key):
+        return groups.setdefault(key, dict(times=[], failed=0, cached=0))
+
     excluded = dict(image=0, unknown=0, cached=0, failed=0, incomplete=0, invalid=0)
     for entry in data.values():
         sample = summarize({"entry": entry})
         if not sample["count"]:
-            for name, count in sample["reasons"].items():
-                excluded[name] += count
+            reason = next(name for name, count in sample["reasons"].items() if count)
+            excluded[reason] += 1
+            if reason in ("failed", "cached"):
+                key = classify(entry, requested=True)
+                if not isinstance(key, str):
+                    group(key)[reason] += 1
             continue
         key = classify(entry)
         if isinstance(key, str):
             excluded[key] += 1
             continue
-        groups.setdefault(key, []).append(sample["total_seconds"])
+        group(key)["times"].append(sample["total_seconds"])
     rows = []
-    for (width, height, frames, model), times in groups.items():
+    for (width, height, frames, model), runs in groups.items():
+        times = runs["times"]
         alias = aliases.setdefault(model, f"M{len(aliases)+1}")
         rows.append(dict(width=width, height=height, frames=frames, model=alias,
-                         count=len(times), median_seconds=median(times)))
+                         count=len(times), median_seconds=median(times) if times else None,
+                         failed=runs["failed"], cached=runs["cached"]))
     return dict(groups=rows, excluded=excluded)
 
 
