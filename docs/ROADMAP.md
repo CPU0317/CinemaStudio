@@ -204,3 +204,8 @@ check-all 결과에 작업 등록과 동일한 콘티 SHA-256을 revision으로 
 --videos 요약의 각 그룹에 failed와 cached를 추가하고 화면 05·06에서 성공 건수·중앙값 옆에 표시한다. 성공이 없는 조건도 성공 0건, 중앙값 없음으로 남긴다. 실패·캐시 작업의 조건은 대기열에 등록된 출력 노드를 우선해 판별한다. 판별하지 못한 작업은 excluded 전체 건수에만 남으므로 그룹 합계가 더 적을 수 있다. ComfyUI는 사용자가 중단한 작업도 error로 기록하므로 실패에 포함된다. 그룹별 건수가 없는 이전 요약 파일도 읽는다. 중앙값과 제작 시간표 계산은 바꾸지 않았다.
 
 2026-12-22 검증. node check.cjs 통과, python -m unittest discover -s tests 81개 통과(2개 추가). Linux Chromium 390px·1250px에서 합성 요약의 화면 05 표시와 가로 넘침 없음을 확인했다. test.py는 Python용 Playwright가 없어 실행하지 못했다. 실제 Windows·ComfyUI·GPU는 미검증이다. 모델 로더 등 일부 노드만 캐시되어도 작업 전체를 캐시로 제외하므로, 같은 모델로 연속 생성하면 성공 표본이 매우 적을 수 있다. 다음은 이 캐시 판정 기준을 실제 이력으로 검토하는 작업이다.
+
+## M0 Start.cmd 실행 정리 (Claude)
+Start.cmd는 ASCII로 두고 PowerShell 작업을 BOM이 있는 UTF-8 start.ps1로 옮겼다. 압축 안에서 실행, Studio.html 누락, 쓰기 권한 없음, 브라우저 열기 실패에 한국어 안내를 남기고 창을 멈춘다. CPU·메모리·C 드라이브·GPU를 항목별로 읽어 일부가 실패해도 화면을 연다. nvidia-smi가 System32에 없으면 PATH에서 찾는다. MyStudio.html의 PC 정보 형식은 바꾸지 않았다. .gitattributes로 .cmd·.ps1의 줄바꿈 변환을 막았다.
+
+2026-12-20 검증. node check.cjs 통과, python -m unittest discover -s tests 85개 통과(실행 도우미 형식 검사 6개 추가). 이 환경에는 PowerShell이 없어 start.ps1을 실제로 실행하지 못했다. Windows 11 실기기 실행과 각 오류 안내 표시는 미검증이다. develop CI는 12-19부터 GitHub 계정 결제 문제로 작업이 시작되지 않아 확인하지 못했다.
