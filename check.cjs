@@ -55,10 +55,16 @@ async function checkSummary(){
  const initial=estimate()
  await show({groups:[row],excluded})
  for(const part of ['실패 2건','캐시 1건','M1 · 832×480','81프레임','중앙값 2.5435초'])assert(view.textContent.includes(part))
+ assert(!view.textContent.split('\n')[1].includes('실패'))
+ await show({groups:[{...row,failed:1,cached:0},{...row,frames:49,count:0,median_seconds:null,failed:1,cached:1}],excluded})
+ assert(view.textContent.includes('81프레임 · 성공 2건 · 중앙값 2.5435초 · 실패 1건 · 캐시 0건'))
+ assert(view.textContent.includes('49프레임 · 성공 0건 · 중앙값 없음 · 실패 1건 · 캐시 1건'))
  await show({groups:[],excluded})
  assert(view.textContent.includes('없습니다'))
  for(const obj of [{},{groups:[row],excluded:{...excluded,cached:-1}},
-    ...[{model:'<private>'},{count:0},{height:1.2},{median_seconds:null}].map(change=>({groups:[{...row,...change}],excluded}))]){
+    ...[{model:'<private>'},{count:0},{height:1.2},{median_seconds:null},{failed:1},{cached:1},{failed:-1,cached:0},{failed:0,cached:'1'},
+     {failed:3,cached:0},{failed:0,cached:2},{count:0,median_seconds:null},{count:0,median_seconds:null,failed:0,cached:0},
+     {count:0,failed:1,cached:0}].map(change=>({groups:[{...row,...change}],excluded}))]){
   await show(obj);assert(view.textContent.includes('--videos'));assert(!view.textContent.includes('private'))
  }
  await loadFile(async()=>'{')
@@ -544,6 +550,8 @@ async function checkCutHistory(){
  await show({...report,groups:[]});assert(display().includes('없습니다'))
  await show({...report,groups:Array.from({length:12},(_,i)=>({...row,frames:i+1}))})
  assert(display().includes('외 2그룹')&&!display().includes('11프레임'))
+ await show({excluded:{...excluded,failed:1},groups:[{...row,failed:1,cached:1}]})
+ assert(display().includes('121프레임 · 성공 2건 · 중앙값 3초 · 실패 1건 · 캐시 1건'))
  let finish
  const older=choose(()=>new Promise(resolve=>{finish=resolve}))
  assert(!display().includes('프레임'))
