@@ -83,6 +83,12 @@ class VideoReport(unittest.TestCase):
         self.assertNotIn("hidden prompt", str(result))
         self.assertEqual(result["groups"][1]["model"], "M2")
 
+    def test_wan22_5b_template(self):
+        item = video()
+        item["prompt"][2]["2"]["class_type"] = "Wan22ImageToVideoLatent"
+        row = self.report(item)["groups"][0]
+        self.assertEqual((row["width"], row["height"], row["frames"], row["count"]), (1280, 704, 121, 1))
+
     def test_mixed(self):
         image = video()
         image["outputs"] = {"5":{}}

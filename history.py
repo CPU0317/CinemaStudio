@@ -41,7 +41,8 @@ def summarize(data):
 
 VIDEO_OUTPUTS = {"SaveVideo", "VHS_VideoCombine", "SaveWEBM"}
 VIDEO_SHAPES = {"EmptyLTXVLatentVideo", "EmptyHunyuanLatentVideo",
-                "WanImageToVideo", "LTXVImgToVideo", "EmptyMochiLatentVideo"}
+                "WanImageToVideo", "LTXVImgToVideo", "EmptyMochiLatentVideo",
+                "Wan22ImageToVideoLatent"}
 
 
 def classify(entry, requested=False):

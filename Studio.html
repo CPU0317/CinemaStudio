@@ -53,7 +53,7 @@
 <section><button id="use">실측 평균 적용</button><span id="msg" role="status"></span><button id="save">계산 결과 저장</button></section></article>
 <article id="summaryView">
 <h2>05　ComfyUI 영상 이력</h2>
-<p>프로그램 폴더의 Windows 명령 프롬프트에서 아래 명령을 실행한 뒤 요약 파일을 선택하세요.</p>
+<p>프로그램 폴더의 명령 프롬프트나 PowerShell에서 아래 명령을 실행한 뒤 요약 파일을 선택하세요.</p>
 <code>python history.py --local --videos &gt; history-summary.json</code>
 <label>영상 요약 파일 (JSON, 최대 1 MiB · 5,000개 그룹)<input id="summaryFile" type="file" accept=".json"></label>
 <small>모델 번호는 파일 안에서만 유효합니다. 성공 시간 중앙값에는 실패와 캐시가 빠지므로 위 계산기의 실측 평균에 자동 적용하지 않습니다. 그룹별 실패·캐시는 조건을 확인한 작업만 세므로 전체 제외 내역보다 적을 수 있습니다.</small>
@@ -284,7 +284,9 @@ $('summaryFile').onchange=async function(){
  if(!file)return;
  if(file.size>1024*1024){view.textContent='1 MiB 이하 요약 파일을 선택하세요.';return}
  try{
-  const raw=await file.text();
+  let raw=await file.text();
+  // PowerShell 5.1의 > 는 UTF-16으로 저장한다
+  if(raw.startsWith('\ufffd\ufffd'))raw=new TextDecoder('utf-16le').decode(await file.arrayBuffer());
   if(current!==selection)return;
   const summary=JSON.parse(raw);
   view.textContent=formatSummary(summary);

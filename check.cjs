@@ -59,6 +59,9 @@ async function checkSummary(){
  await show({groups:[{...row,failed:1,cached:0},{...row,frames:49,count:0,median_seconds:null,failed:1,cached:1}],excluded})
  assert(view.textContent.includes('81프레임 · 성공 2건 · 중앙값 2.5435초 · 실패 1건 · 캐시 0건'))
  assert(view.textContent.includes('49프레임 · 성공 0건 · 중앙값 없음 · 실패 1건 · 캐시 1건'))
+ const utf16=Buffer.from('\ufeff'+JSON.stringify({groups:[row],excluded}),'utf16le')
+ input.files=[{size:utf16.length,text:async()=>utf16.toString('utf8'),arrayBuffer:async()=>new Uint8Array(utf16).buffer}]
+ await input.onchange();assert(view.textContent.includes('M1 · 832×480'))
  await show({groups:[],excluded})
  assert(view.textContent.includes('없습니다'))
  for(const obj of [{},{groups:[row],excluded:{...excluded,cached:-1}},
