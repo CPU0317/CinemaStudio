@@ -66,10 +66,11 @@ class VideoReport(unittest.TestCase):
         result = subprocess.check_output(
             ["node", str(check), "--compare-json"], input=json.dumps(report).encode(),
             timeout=20).decode("utf-8")
-        self.assertIn("같은 해상도 2 / 3그룹", result)
-        self.assertIn("M1 · 121프레임 · 성공 2건 · 중앙값 3.0005초", result)
-        self.assertIn("M2 · 81프레임 · 성공 1건 · 중앙값 2초", result)
-        for excluded in ("77프레임", "55프레임", "private", "hidden prompt"):
+        self.assertIn("같은 해상도 3 / 4그룹", result)
+        self.assertIn("M1 · 121프레임 · 성공 2건 · 중앙값 3.0005초 · 실패 0건 · 캐시 0건", result)
+        self.assertIn("M2 · 81프레임 · 성공 1건 · 중앙값 2초 · 실패 0건 · 캐시 0건", result)
+        self.assertIn("M1 · 77프레임 · 성공 0건 · 중앙값 없음 · 실패 0건 · 캐시 1건", result)
+        for excluded in ("55프레임", "private", "hidden prompt"):
             self.assertNotIn(excluded, result)
 
     def test_groups_and_privacy(self):
@@ -92,7 +93,30 @@ class VideoReport(unittest.TestCase):
         result = self.report(video(), image, job(3000), failed, cached, video(width=False))
         self.assertEqual(result["excluded"], dict(image=1,unknown=2,failed=1,
                                                  cached=1,incomplete=0,invalid=0))
-        self.assertEqual(result["groups"][0]["count"], 1)
+        self.assertEqual(result["groups"], [dict(width=1280, height=704, frames=121, model="M1",
+                         count=1, median_seconds=2, failed=1, cached=1)])
+
+    def test_failure_uses_requested_outputs(self):
+        def failed(targets, outputs, **options):
+            item = video(**options)
+            item["status"]["status_str"] = "error"
+            item["prompt"] += [{}, targets]
+            item["outputs"] = outputs
+            return item
+        result = self.report(failed(["4"], {}), failed(["5", "4"], {"5": {}}),
+                             failed(["5"], {"5": {}}), failed(["4"], {}, length=81), video())
+        self.assertEqual([(g["frames"], g["count"], g["median_seconds"], g["failed"], g["cached"])
+                          for g in result["groups"]], [(121, 1, 2, 2, 0), (81, 0, None, 1, 0)])
+        self.assertEqual(result["excluded"]["failed"], 4)
+        self.assertNotIn("private", str(result))
+
+    def test_failure_without_known_shape_stays_in_totals(self):
+        item = video()
+        item["status"]["status_str"] = "error"
+        item["outputs"] = {}
+        broken = {"status": {"status_str": "error"}}
+        result = self.report(item, broken)
+        self.assertEqual((result["groups"], result["excluded"]["failed"]), ([], 2))
 
     def test_ambiguous_graph(self):
         item = video()
