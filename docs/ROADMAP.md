@@ -209,3 +209,6 @@ check-all 결과에 작업 등록과 동일한 콘티 SHA-256을 revision으로 
 Start.cmd는 ASCII로 두고 PowerShell 작업을 BOM이 있는 UTF-8 start.ps1로 옮겼다. 압축 안에서 실행, Studio.html 누락, 쓰기 권한 없음, 브라우저 열기 실패에 한국어 안내를 남기고 창을 멈춘다. CPU·메모리·C 드라이브·GPU를 항목별로 읽어 일부가 실패해도 화면을 연다. nvidia-smi가 System32에 없으면 PATH에서 찾는다. MyStudio.html의 PC 정보 형식은 바꾸지 않았다. .gitattributes로 .cmd·.ps1의 줄바꿈 변환을 막았다.
 
 2026-12-20 검증. node check.cjs 통과, python -m unittest discover -s tests 85개 통과(실행 도우미 형식 검사 6개 추가). 이 환경에는 PowerShell이 없어 start.ps1을 실제로 실행하지 못했다. Windows 11 실기기 실행과 각 오류 안내 표시는 미검증이다. develop CI는 12-19부터 GitHub 계정 결제 문제로 작업이 시작되지 않아 확인하지 못했다.
+
+## M1 첫 실기기 확인과 후속 수정 (Claude)
+2026-12-22 사용자 Windows PC에서 Start.cmd 정상 실행과 PC 사양 표시(Ryzen 5 5600X, 31.9GB, RTX 3060 12GB)를 화면으로 확인했다. ComfyUI는 아직 설치 전이다. ComfyUI 기본 템플릿 Wan 2.2 5B가 쓰는 Wan22ImageToVideoLatent를 영상 이력 집계에 추가했다. PowerShell 5.1의 > 로 저장한 UTF-16 요약 파일도 화면 05에서 읽는다. Node 검사와 Python 88개 테스트 통과. 실제 ComfyUI 이력은 미검증이다.
