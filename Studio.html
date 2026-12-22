@@ -226,6 +226,9 @@ function applyAverage(sample,seconds){
  calc();
 }
 $('save').onclick=()=>{if(!report)return;const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+report],{type:'text/plain;charset=utf-8'}));a.download='Studio-estimate.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+function historyTiming(frames,count,seconds){
+ return frames+'프레임 · 성공 '+count+'건 · 중앙값 '+Number(seconds.toFixed(4))+'초';
+}
 function formatSummary({groups,excluded}){
  const labels={failed:'실패',cached:'캐시',incomplete:'미완료',invalid:'형식 오류',image:'이미지',unknown:'미분류'};
  const positive=v=>Number.isSafeInteger(v)&&v>0;
@@ -238,7 +241,7 @@ function formatSummary({groups,excluded}){
  const rows=groups.map(({model,width,height,frames,count,median_seconds:secs})=>{
   if(typeof model!=='string'||!/^M[1-9][0-9]*$/.test(model)||
      ![width,height,frames,count].every(positive)||!Number.isFinite(secs)||secs<0.001)throw Error();
-  return model+' · '+width+'×'+height+' · '+frames+'프레임 · 성공 '+count+'건 · 중앙값 '+Number(secs.toFixed(4))+'초';
+  return model+' · '+width+'×'+height+' · '+historyTiming(frames,count,secs);
  });
  return ['전체 제외 내역　'+counts.join(' · '),...(rows.length?rows:['집계 가능한 영상이 없습니다.'])].join('\n');
 }
@@ -258,8 +261,9 @@ function compareCutHistory(){
  const source=cutEntries.length?(cutSource==='manual'?'수기':'모의'):'입력 중';
  const title=source+' · '+width+'×'+height+' · 같은 해상도 '+sameSize.length+' / '+historyGroups.length+'그룹'+
   (frames?' · 그중 '+frames+'프레임 '+matches.length+'그룹':'');
- const rows=matches.slice(0,10).map(g=>g.model+' · '+g.frames+'프레임 · 성공 '+g.count+'건');
+ const rows=matches.slice(0,10).map(g=>g.model+' · '+historyTiming(g.frames,g.count,g.median_seconds));
  if(matches.length>10)rows.push('외 '+(matches.length-10)+'그룹 · 전체 목록은 05에서 확인하세요.');
+ if(matches.length)rows.push('중앙값은 실패·캐시를 제외한 성공 작업 기준입니다. 제작 시간표에는 반영하지 않습니다.');
  view.textContent=[title,...rows,'모델 번호는 요약 파일 안에서만 유효합니다. 모델과 컷 길이는 직접 확인하세요.'].join('\n');
 }
 $('summaryFile').onchange=async function(){
@@ -274,7 +278,8 @@ $('summaryFile').onchange=async function(){
   if(current!==selection)return;
   const summary=JSON.parse(raw);
   view.textContent=formatSummary(summary);
-  historyGroups=summary.groups.map(({model,width,height,frames,count})=>({model,width,height,frames,count}));
+  historyGroups=summary.groups.map(({model,width,height,frames,count,median_seconds})=>
+   ({model,width,height,frames,count,median_seconds}));
   compareCutHistory();
  }catch{
   if(current===selection)view.textContent='영상 요약 파일을 읽지 못했습니다. --videos 출력과 그룹 수를 확인하세요.';

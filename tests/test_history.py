@@ -60,15 +60,15 @@ class VideoReport(unittest.TestCase):
     def test_cut_resolution_comparison(self):
         cached = video(length=77)
         cached["status"]["messages"].append(["execution_cached", {"nodes": ["3"]}])
-        report = self.report(video(), video(), video(model="other", length=81),
+        report = self.report(video(), video(5001), video(model="other", length=81),
                              video(width=960, length=55), cached)
         check = Path(__file__).resolve().parents[1] / "check.cjs"
         result = subprocess.check_output(
             ["node", str(check), "--compare-json"], input=json.dumps(report).encode(),
             timeout=20).decode("utf-8")
         self.assertIn("같은 해상도 2 / 3그룹", result)
-        self.assertIn("M1 · 121프레임 · 성공 2건", result)
-        self.assertIn("M2 · 81프레임 · 성공 1건", result)
+        self.assertIn("M1 · 121프레임 · 성공 2건 · 중앙값 3.0005초", result)
+        self.assertIn("M2 · 81프레임 · 성공 1건 · 중앙값 2초", result)
         for excluded in ("77프레임", "55프레임", "private", "hidden prompt"):
             self.assertNotIn(excluded, result)
 
